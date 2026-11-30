@@ -10,3 +10,4 @@ coverage/
 *.dashboard.json.*.tmp
 .code-agent/log/
 .code-agent/interactions/
+build/commit-convention-tests/

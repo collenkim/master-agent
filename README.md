@@ -140,3 +140,7 @@ PC 신뢰·프로젝트 페어링·터미널 연결 절차는 [제어 연결(페
 | [공통 요청함](docs/dashboard-interactions.md) | 지원·사람 채널·응답 보존·재현 |
 | [요구사항](docs/requirements.md) | 제품 목표·수용 기준(미구현 범위 포함) |
 | [시스템 구조](docs/architecture.md) / [오케스트레이션](docs/orchestration.md) | 현재 코드 구성·실행 계약 |
+
+## 커밋 메시지 설정
+
+[docs/commit-convention.md](docs/commit-convention.md)를 따른다. 새 clone에서는 node scripts/git/install-commit-hooks.mjs로 로컬 훅과 템플릿을 설치한다. node --test scripts/git/commit-message.test.mjs로 검사한다.
