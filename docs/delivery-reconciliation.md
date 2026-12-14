@@ -29,6 +29,8 @@
 
 code-agent의 `consentReceipts.ts`에 정의된 커밋 내 기록 형식을 읽는다. 영수증은 로컬 감사 자료이며 전자 서명이나 독립적인 사용자 신원 인증이 아니다. master가 승인·영수증을 생성하거나 커밋·push·배포하지 않는다. 위임 판단도 code-agent가 권한 범위를 확인하고 같은 반영 절차로 커밋·영수증을 만든다. 승인 절차는 code-agent가 담당한다. TTY 반영 등 해당 형식의 this-commit 영수증이 없는 경로는 이 계약을 통과하지 못한다.
 
+독립 검증의 held·idle 임대와 반영 영수증은 직전 결과의 `control.hostKind`와 `sessionId`를 함께 대조한다. 호스트가 없으면 시도에 저장된 `executionHost`를 사용하고, 둘 다 없는 과거 기록만 Claude로 해석한다. Codex와 Claude의 세션 문자열이 같아도 호스트가 다르면 거부한다.
+
 `mission show`의 `deliveries`에는 커밋·부모·영수증 해시·변경 목록·후검증 결과가, `evidence[].delivery`에는 증거 수준이 표시된다. 후검증 성공 기록은 봉인해 인계 저장 실패 후 재사용할 수 있다. 후검증 실행 중 오류·시간 초과·관측 실패는 unknown으로 보존하고 잠금을 해제하지 않는다.
 
 ## 호스트 반환 후 관측 중단 복구

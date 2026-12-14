@@ -44,6 +44,21 @@ for (const [script, args] of [['smoke-full-flow.mjs', ['setup']], ['smoke-answer
 }
 
 
+test('전체 흐름의 Codex 판단을 선택하면 유효한 실행 경로가 있어야 준비한다', t => {
+  const root = temporary(t), runner = fileURLToPath(new URL('../scripts/smoke-full-flow.mjs', import.meta.url));
+  const wrapper = join(root, 'codex.cmd');
+  writeFileSync(wrapper, '@echo must-not-run');
+  for (const [path, error] of [['', /CODEX_CLI/], [wrapper, /셸 래퍼 대신 실행 파일 또는 JS 진입점/]]) {
+    const result = spawnSync(process.execPath, [runner, 'setup', '--codex-judge'], {
+      cwd: root, windowsHide: true, shell: false, encoding: 'utf8',
+      env: { ...process.env, CLAUDE_CLI: process.execPath, CODEX_CLI: path, CODE_AGENT_CLI: 'missing-cli' },
+    });
+    assert.notEqual(result.status, 0);
+    assert.match(result.stderr, error);
+    assert.deepEqual(readdirSync(root), ['codex.cmd']);
+  }
+});
+
 test('C3: support-only는 공개 hello만 조회하고 인증·시험 fixture를 요구하지 않는다', t => {
   const root = temporary(t), cli = join(root, 'hello-only.cjs'), log = join(root, 'calls.jsonl');
   const runner = fileURLToPath(new URL('../scripts/smoke-interactions-live.mjs', import.meta.url));

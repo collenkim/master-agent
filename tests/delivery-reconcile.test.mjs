@@ -6,22 +6,52 @@ import { execFileSync } from 'node:child_process';
 import { verificationFixture } from './verification-fixture.mjs';
 import { Reconciliation } from '../packages/orchestrator/reconcile.mjs';
 
-async function delivered(t, mutate = () => {}) {
+async function delivered(t, mutate = () => {}, hostKind) {
   const f = verificationFixture(t);
+  if (hostKind) {
+    const execute = f.host.execute;
+    f.host.execute = async (...args) => {
+      const result = await execute(...args);
+      f.states.one.ownership.lease = { state: 'held', host: hostKind, session: result.sessionId };
+      return { ...result, control: { hostKind } };
+    };
+  }
   f.verifier.configure(f.mission.id, { ...f.recipes[0], delivery: { mode: 'code-agent-commit', metadataPaths: ['delivery.md'] } }, f.options('one').expectedRevision);
   const attempt = await f.dispatch('edit-one'); await f.verify(attempt);
   const root = f.projects[0].path, directory = join(root, '.code-agent', 'approvals', attempt.codeAgentWorkId);
   mkdirSync(directory, { recursive: true });
   const receipt = { id: 'fixture-consent', action: 'deliver', status: 'this-commit', createdAt: new Date().toISOString(),
-    preparedSession: { host: 'claude', id: 'fixture-session' }, observed: [{ choices: ['반영'] }] };
+    preparedSession: { host: hostKind ?? 'claude', id: 'fixture-session' }, observed: [{ choices: ['반영'] }] };
   const receiptText = mutate({ f, receipt, root });
   writeFileSync(join(directory, 'consents.jsonl'), receiptText ?? JSON.stringify(receipt) + '\n');
   writeFileSync(join(root, 'delivery.md'), '반영 기록\n');
   const git = args => execFileSync('git', ['-C', root, ...args], { stdio: 'pipe', encoding: 'utf8' });
   git(['add', '.']); git(['-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid', 'commit', '-m', 'fixture delivery']);
   Object.assign(f.states.one, { stateVersion: 'delivered', work: null, request: null, resume: { code: 'no-work' } });
+  if (hostKind) f.states.one.ownership.lease = { state: 'released' };
   return { ...f, attempt, root, git };
 }
+test('Codex 임대와 같은 호스트·세션의 반영만 인계한다', async t => {
+  const f = await delivered(t, undefined, 'codex');
+  await f.verifier.handoff(f.mission.id, f.attempt.id, f.host, f.options('one'));
+  assert.equal(f.store.list('delivery-run')[0].details.receipt.preparedSession.host, 'codex');
+});
+test('같은 세션 문자열이어도 다른 호스트의 영수증은 거부한다', async t => {
+  const f = await delivered(t, ({ receipt }) => { receipt.preparedSession.host = 'claude'; }, 'codex');
+  await assert.rejects(f.verifier.handoff(f.mission.id, f.attempt.id, f.host, f.options('one')), { code: 'missing-delivery-receipt' });
+  assert.ok(f.store.lock('one'));
+  assert.equal(f.store.list('evidence').length, 0);
+});
+test('Codex 검증은 다른 호스트 또는 다른 세션의 임대를 거부한다', async t => {
+  const f = verificationFixture(t), attempt = await f.dispatch('edit-one');
+  attempt.executionHost = 'codex';
+  for (const [host, session] of [['claude', 'fixture-session'], ['codex', 'other']]) {
+    f.states.one.ownership.lease = { state: 'idle', host, session };
+    assert.throws(() => f.verifier.remoteReady(f.states.one, attempt), { code: 'remote-busy' });
+  }
+  f.states.one.ownership.lease = { state: 'idle', host: 'codex', session: 'fixture-session' };
+  f.verifier.remoteReady(f.states.one, attempt);
+});
 test('실제 반영 커밋·동의 기록·후검증을 결합하고 로컬 파일 인계와 구분', async t => {
   const f = await delivered(t);
   await f.verifier.handoff(f.mission.id, f.attempt.id, f.host, f.options('one'));

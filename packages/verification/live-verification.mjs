@@ -12,6 +12,7 @@ import { relevantSource } from '../orchestrator/scope.mjs';
 import { validateDelivery, verifyDelivery, inspectDelivery } from './delivery.mjs';
 import { validateExports, bindExports, verifyContractDocuments } from './handoff-contracts.mjs';
 import { KNOWLEDGE_GUIDANCE, deliveryBlock } from '../knowledge/evidence.mjs';
+import { leaseOwner, matchesSession } from '../runner/lease-owner.mjs';
 
 const activePlan = m => m.plans.at(-1);
 
@@ -75,7 +76,7 @@ export class LiveVerification {
     return { m, attempt, task: activePlan(m).proposal.tasks.find(t => t.id === attempt.taskId), project: this.store.need('project', attempt.projectId) };
   }
   remoteReady(state, attempt) {
-    const session = attempt.turns.at(-1)?.result?.sessionId;
+    const owner = leaseOwner(attempt.turns.at(-1)?.result, attempt);
     requireThat(state.work?.id === attempt.codeAgentWorkId && state.request?.status === 'confirmed' && state.approval?.status === 'approved', 'remote-unapproved', '같은 작업의 요구 확정과 유효한 계획 승인이 필요합니다.');
     // 반영 직전의 대기는 두 꼴이다 — 반영 동의를 아직 준비하지 않음(deliver-consent), 또는 준비한 반영 동의 하나가 응답을 기다림.
     // 반영 동의 준비는 작업 트리를 바꾸지 않으므로 같은 자리로 본다(그 응답은 이 검증이 끝난 뒤에만 판단한다)
@@ -85,7 +86,7 @@ export class LiveVerification {
     requireThat(state.consents?.readable && (!open.length || deliverPending) && !state.questions?.unanswered?.length && !state.questions?.unverified?.length && !state.findings?.blocking &&
       ['ready', 'needs-human'].includes(state.resume?.code) && (state.resume.code !== 'needs-human' || state.resume.next?.action === 'deliver-consent' || deliverPending), 'remote-not-ready', '진행 중 동의·질문·실패·사람 판단을 먼저 해결해야 합니다.');
     const lease = state.ownership?.lease;
-    requireThat(['none', 'released'].includes(lease?.state) || lease?.host === 'claude' && lease.session === session && ['held', 'idle'].includes(lease.state), 'remote-busy', '검증할 세션의 임대가 아닙니다.');
+    requireThat(['none', 'released'].includes(lease?.state) || matchesSession(owner, lease?.host, lease?.session) && ['held', 'idle'].includes(lease.state), 'remote-busy', '검증할 세션의 임대가 아닙니다.');
     requireThat(state.verification?.bound?.valid === true && state.verification.phases?.check?.passed === true && state.verification.phases?.test?.passed === true,
       'missing-remote-evidence', '현재 트리와 결합된 code-agent check·test 성공 기록이 필요합니다.');
   }

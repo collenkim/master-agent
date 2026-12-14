@@ -24,7 +24,20 @@ Windows·Node.js 24.19.0과 아래 로컬 빌드에서 얻은 결과다. 필수 
 
 회귀 시험은 격리된 임시 프로젝트에서 수행한다. 모델·개발 호스트는 모의 응답이며 파일·Git·SQLite·자식 프로세스와 code-agent 통신은 실제 실행한다. 외부 빌드가 필요한 시험은 빌드가 없으면 건너뛰므로 skipped 수를 함께 확인한다. PC 신뢰 시험은 사용자 홈의 경로를 조회하므로 해당 읽기 권한이 있는 환경에서 실행한다. 브라우저·실제 모델 smoke와 원격 CI는 위 결과에 포함하지 않는다.
 
-code-agent `7ef02d0`의 master 계약에는 task-branch 명령이 없다. 그래서 task-branch의 생성·전진·응답 유실은 계약 대역으로 검증하며, 지원 구현과의 실제 통합 검증은 [남은 작업](implementation.md#남은-작업)이다. 미지원 수신자에게는 작업 연결·PR 메시지를 유지하고 실제 작업 브랜치를 안내한다.
+### TASK 브랜치와 실행 호스트
+
+2026-12-14 변경 범위에서 다음 검사를 실행했다. 위의 전체 회귀 기록과 실행 범위가 다르다.
+
+| 검사 | 결과 |
+| --- | --- |
+| `node --test tests/delivery-reconcile.test.mjs tests/task-branch.test.mjs` | 33개 통과. 합성 실행 기록, 실제 Git 커밋, 대역 수신자의 브랜치 복구 |
+| `node --test tests/live.test.mjs tests/verification.test.mjs` | 133개 통과. 호스트·세션별 임대, 배정·검증·인계 |
+| `node --test --test-name-pattern="전체 흐름의 Codex\|smoke-full-flow" tests/smoke.test.mjs` | 2개 통과. 실행 경로 누락·셸 래퍼 거부 |
+| 변경한 JavaScript 8개 파일 ESLint | 통과 |
+| `node --test tests/task-branch-integration.test.mjs` | NOT_RUN. 작업 공간에서 code-agent 호출이 제한된다. 격리 실행 허용 시 수신 구현을 빌드하고 실행한다. |
+| 실제 Codex·Claude 전체 흐름 | NOT_RUN. 같은 실행 제한이 적용되며 실제 모델 사용량이 발생한다. |
+
+통합 시험은 `CODE_AGENT_DIST` 또는 `../code-agent/dist`의 실제 CLI와 임시 Git 저장소를 사용한다. 연결·실행 기록과 영수증은 합성한다. 생성·전진, 응답 유실·동시 제출·중단 복구, 잘못된 세대·작업·커밋 및 사용 중인 브랜치 거부를 확인한다. 빌드가 없어 생략한 경우 통과로 세지 않는다. 미지원 수신자에게는 실제 작업 브랜치를 안내한다.
 
 ## 자동 회귀의 확인 범위
 
@@ -66,6 +79,8 @@ node scripts/smoke-full-flow.mjs drive <root>
 node scripts/smoke-full-flow.mjs status <root>
 node scripts/smoke-full-flow.mjs report <root>
 ```
+
+Claude가 개발을 실행하고 Codex가 위임 판단을 담당하게 하려면 `CODEX_CLI`도 지정하고 준비 단계에서 `node scripts/smoke-full-flow.mjs setup --codex-judge`를 사용한다. 기본 판단 호스트는 Claude다. 새 시나리오(5)는 기존 완료 조건에 더해 판단 결과가 있고 두 프로젝트의 `task/FLOW-1`이 각 최종 반영 커밋과 일치해야 통과한다. 초기 master 계획은 고정하며 모델이 직접 만든 자유 목표 계획은 별도로 검증한다.
 
 검증 상태나 완료 조건을 수동으로 바꿔 성공시키지 않는다. 미반환·미확인 실행은 성공이나 중복 실행으로 바꾸지 않는다.
 

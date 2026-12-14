@@ -1,4 +1,5 @@
 import { childEnv } from '../runner/process.mjs';
+import { leaseOwner, matchesSession } from '../runner/lease-owner.mjs';
 import { execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { snapshotTree, changesBetween, checkpointsCurrent, safeRelative, codeAgentRecord } from './tree.mjs';
@@ -42,9 +43,9 @@ export function inspectDelivery(project, attempt, run, tree, store) {
   catch { throw new DomainError('invalid-delivery-receipt', '반영 동의 기록의 JSON 형식이 손상됐습니다.'); }
   requireThat(rows.every(row => row && typeof row === 'object' && !Array.isArray(row)),
     'invalid-delivery-receipt', '반영 동의 기록은 JSON 객체여야 합니다.');
-  const session = attempt.turns.at(-1)?.result?.sessionId;
+  const owner = leaseOwner(attempt.turns.at(-1)?.result, attempt);
   const receipts = rows.filter(r => r.action === 'deliver' && r.status === 'this-commit' && typeof r.id === 'string' &&
-    r.preparedSession?.host === 'claude' && r.preparedSession.id === session && Date.parse(r.createdAt) >= Date.parse(attempt.startedAt) &&
+    matchesSession(owner, r.preparedSession?.host, r.preparedSession?.id) && Date.parse(r.createdAt) >= Date.parse(attempt.startedAt) &&
     (Array.isArray(r.observed) && r.observed.some(o => Array.isArray(o.choices) && o.choices.length) || delegatedReceipt(r, attempt, store)));
   requireThat(receipts.length === 1, 'missing-delivery-receipt', '현재 작업 경로·세션에 결합된 반영 동의 영수증이 필요합니다.');
   return { mode: 'code-agent-commit', commit: tree.head, parent: parents[1], receiptPath, receiptHash: hash(raw), receipt: receipts[0], changedPaths: changed };

@@ -13,6 +13,7 @@ import { KNOWLEDGE_GUIDANCE, deliveryBlock, dispatchEvidence, leaseHold, taskEvi
 import { modeOf } from '../knowledge/retrieval.mjs';
 import { gateVerification, receiverCapability } from '../knowledge/handoff.mjs';
 import { renewForTask } from '../knowledge/lease.mjs';
+import { leaseOwner, matchesSession } from '../runner/lease-owner.mjs';
 
 /** 지식 인계 배정 사전 확인 — 근거가 걸린 작업만 hello 공지를 보고 임대를 연장한다(트랜잭션 밖, 시도를 만들기 전). 보류는 코드로 던진다 */
 async function knowledgePreflight(store, plan, task, project, host, options = {}) {
@@ -46,16 +47,12 @@ function refreshedHandoff(handoff, state, workId) {
 }
 
 
-// 결과가 호스트를 생략하면 저장된 실행 호스트를 사용한다. 둘 다 없는 과거 기록만 기존 Claude 계약을 따른다.
-function leaseOwner(result, attempt) {
-  return { host: result?.control?.hostKind ?? attempt?.executionHost ?? 'claude', session: result?.sessionId };
-}
 // other-work 는 현재 작업 밖의 임대다 — code-agent 도 다음 진행 명령에서 넘겨받는다(lease.ts leaseDecision).
 // 현재 작업 ID의 일치는 record/ready에서 별도로 검사한다.
 function ownsLease(state, owner) {
   const lease = state.ownership?.lease;
-  return ['none', 'released', 'other-work'].includes(lease?.state) || Boolean(owner?.session && ['claude', 'codex'].includes(owner.host) &&
-    lease?.host === owner.host && lease.session === owner.session && ['held', 'idle'].includes(lease.state));
+  return ['none', 'released', 'other-work'].includes(lease?.state) ||
+    Boolean(owner && matchesSession(owner, lease?.host, lease?.session) && ['held', 'idle'].includes(lease.state));
 }
 // master 통신 계약 실행의 권한 거부는 hook·허용 도구가 돌려보낸 기록이다 — 막힘은 실행 끝 상태와 code-agent 재개 판정으로 본다
 const denialsBlock = result => Boolean(result?.permissionDenials?.length && !result.control);

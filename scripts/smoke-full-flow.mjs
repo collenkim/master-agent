@@ -8,6 +8,7 @@ import { Store } from '../packages/storage/store.mjs';
 import { Engine } from '../packages/orchestrator/engine.mjs';
 import { LiveWorkflow } from '../packages/orchestrator/drive.mjs';
 import { LiveVerification } from '../packages/verification/live-verification.mjs';
+import { missionPullRequests } from '../packages/verification/pull-request.mjs';
 import { ControlHost, bindControl } from '../packages/runner/control-host.mjs';
 import { CliProvider, findCli } from '../packages/reasoning/cli-provider.mjs';
 import { Knowledge } from '../packages/knowledge/sources.mjs';
@@ -17,7 +18,8 @@ import { createSmokeArtifacts, trackSmokeArtifacts, protectSmokeArtifacts } from
 // Opt-in live two-project execution. Only project onboarding TTY is emulated.
 // Task approvals/questions, development, verification and delivery use production paths.
 const [action, location] = process.argv.slice(2);
-assert.ok(['setup', 'drive', 'status', 'report', 'stop'].includes(action), 'setup | drive <root> | status <root> | report <root> | stop <root>');
+assert.ok(['setup', 'drive', 'status', 'report', 'stop'].includes(action), 'setup [--codex-judge] | drive <root> | status <root> | report <root> | stop <root>');
+if (action === 'setup') assert.ok(!location || location === '--codex-judge', 'setup [--codex-judge]');
 const save = (file, value) => { mkdirSync(dirname(file), { recursive: true }); writeFileSync(file, JSON.stringify(value, null, 2) + '\n'); };
 const write = (file, value) => { mkdirSync(dirname(file), { recursive: true }); writeFileSync(file, value); };
 const git = (path, args) => execFileSync('git', ['-C', path, ...args], { encoding: 'utf8', windowsHide: true, stdio: 'pipe' }).trim();
@@ -26,6 +28,12 @@ const claudePath = process.env.CLAUDE_CLI?.trim();
 if (action === 'setup') assert.ok(claudePath, 'CLAUDE_CLI에 실제 Claude CLI 경로를 지정해야 전체 흐름 시험을 준비할 수 있습니다.');
 const claude = action === 'setup' ? resolve(claudePath) : null;
 const claudeCommand = action === 'setup' ? findCli('claude', claude) : null;
+const codexJudge = action === 'setup' && location === '--codex-judge';
+const judge = codexJudge ? { provider: 'codex', cliPath: process.env.CODEX_CLI?.trim() } : { provider: 'claude', cliPath: claude };
+if (codexJudge) {
+  assert.ok(judge.cliPath, 'CODEX_CLI에 실제 Codex CLI 경로를 지정하세요.');
+  findCli(judge.provider, judge.cliPath);
+}
 const cli = action === 'setup' ? findCodeAgent() : null;
 const root = action === 'setup' ? createSmokeArtifacts('full-flow-') : trackSmokeArtifacts(resolve(location), { exclusive: action === 'drive' });
 const configFile = join(root, 'experiment.json');
@@ -81,7 +89,7 @@ if (action === 'setup') {
       checkout: 'src/checkout.js는 CommonJS module.exports = { checkout }로 checkout(items, percent)를 제공한다. 같은 프로젝트의 require("./total.js").total과 require("price-core/src/discount.js").discount를 재사용해서 discount(total(items), percent)를 반환한다. 입력 검증은 두 함수의 오류를 그대로 전파하고 계산을 복제하지 않는다. total 결과가 discount의 amount 범위를 넘으면 RangeError를 그대로 전파한다. tests/checkout.test.js에 node:test로 실제 두 모듈을 사용하는 정상·경계·오류 통합 테스트를 작성한다. price-core 의존성 연결은 기존 code-agent.json prepare가 제공한다.',
     };
     const criteria = Object.entries(goals).map(([id, description]) => ({ id, description }));
-    let mission = engine.create({ mode: 'live', requestKey: `full-flow-${randomUUID()}`, goal: 'price-core 할인 함수와 invoice-app 합계 함수를 구현하고, 두 결과를 재사용하는 결제 금액 함수를 통합해 실제 검증·로컬 반영까지 완료한다. 각 작업의 명시된 입력 정책과 기존 검토·승인 절차를 지킨다.', scope: { projectIds: projects.map(p => p.id), groupIds: [] }, criteria });
+    let mission = engine.create({ mode: 'live', taskNumber: 'FLOW-1', requestKey: `full-flow-${randomUUID()}`, goal: 'price-core 할인 함수와 invoice-app 합계 함수를 구현하고, 두 결과를 재사용하는 결제 금액 함수를 통합해 실제 검증·로컬 반영까지 완료한다. 각 작업의 명시된 입력 정책과 기존 검토·승인 절차를 지킨다.', scope: { projectIds: projects.map(p => p.id), groupIds: [] }, criteria });
     const tasks = Object.entries(goals).map(([id, goal]) => {
       const p = projects.find(p => p.id === (id === 'discount' ? 'price-core' : 'invoice-app'));
       return { id, projectId: p.id, domain: p.domains[0], kind: id === 'checkout' ? 'integration' : 'implementation', goal,
@@ -131,7 +139,7 @@ if (action === 'setup') {
     }
     const preflight = Object.keys(scripts).map(id => ({ id, exitCode: spawnSync(process.execPath, [join(root, 'checks', `${id}.cjs`)], { windowsHide: true }).status }));
     assert.ok(preflight.every(c => c.exitCode !== 0), '독립 검사는 구현 전 실패해야 한다');
-    const config = { scenarioVersion: 4, root, missionId: mission.id, database: join(root, 'state.db'), cli, claude, createdAt: new Date().toISOString(), node: process.version,
+    const config = { scenarioVersion: 5, root, missionId: mission.id, database: join(root, 'state.db'), cli, claude, judge, createdAt: new Date().toISOString(), node: process.version,
       masterCommit: git(resolve('.'), ['rev-parse', 'HEAD']), codeAgentCliHash: hashFile(cli), codeAgentSnapshot: runtimeSnapshot(cli),
       releaseHome: process.env.CODE_AGENT_RELEASE_HOME ?? null,
       setupEmulated: ['공통 정책 문서 확인 TTY', 'master enable TTY', 'master grant TTY'],
@@ -196,6 +204,12 @@ if (action === 'setup') {
       }
       result.passed &&= result.parallelOverlap && result.contractHandoff.passed;
     }
+    if (config.scenarioVersion >= 5) {
+      result.taskBranches = missionPullRequests(store, config.missionId).projects;
+      result.judgmentCount = existsSync(join(root, 'judgments')) ? readdirSync(join(root, 'judgments')).filter(file => file.endsWith('.json')).length : 0;
+      result.passed &&= result.judgmentCount > 0 && result.taskBranches.length === config.projects.length &&
+        result.taskBranches.every(p => p.ready && p.branch === 'task/FLOW-1' && p.update.state === 'completed' && p.taskBranch.commit === p.commit);
+    }
     save(join(root, 'report.json'), result);
     return result;
   };
@@ -216,7 +230,7 @@ if (action === 'setup') {
     else {
       assert.equal(hashFile(config.cli), config.codeAgentCliHash, '준비 이후 code-agent CLI가 변경됐습니다. 고정 빌드로 새 실험을 준비하세요.');
       const host = new ControlHost(store, { cliPath: config.cli, pollMs: 2000, followTimeoutMs: 4 * 3600000 });
-      const real = new CliProvider({ provider: 'claude', cliPath: config.claude, timeoutMs: 300000 });
+      const real = new CliProvider({ ...(config.judge ?? { provider: 'claude', cliPath: config.claude }), timeoutMs: 300000 });
       const provider = { name: real.name, generate: async request => {
         const id = randomUUID(); write(join(root, 'judgments', `${id}.prompt.txt`), request.prompt);
         const result = await real.generate(request); save(join(root, 'judgments', `${id}.json`), result);
