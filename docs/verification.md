@@ -34,8 +34,19 @@ Windows·Node.js 24.19.0과 아래 로컬 빌드에서 얻은 결과다. 필수 
 | `node --test tests/live.test.mjs tests/verification.test.mjs` | 133개 통과. 호스트·세션별 임대, 배정·검증·인계 |
 | `node --test --test-name-pattern="전체 흐름의 Codex\|smoke-full-flow" tests/smoke.test.mjs` | 2개 통과. 실행 경로 누락·셸 래퍼 거부 |
 | 변경한 JavaScript 8개 파일 ESLint | 통과 |
-| `node --test tests/task-branch-integration.test.mjs` | NOT_RUN. 작업 공간에서 code-agent 호출이 제한된다. 격리 실행 허용 시 수신 구현을 빌드하고 실행한다. |
-| 실제 Codex·Claude 전체 흐름 | NOT_RUN. 같은 실행 제한이 적용되며 실제 모델 사용량이 발생한다. |
+
+2026-12-14~15 후속 검증은 격리된 임시 프로젝트에서 진행했다.
+
+| 검사 | 결과 |
+| --- | --- |
+| `node --test tests/task-branch-integration.test.mjs` | 3개 통과, 생략 0개. 실제 CLI와 Git을 사용했다. |
+| `node scripts/smoke-planner.mjs` | Codex와 Claude 각각 통과. 소계 정책에 따라 구현·검증 작업을 계획했고 원본 파일을 유지했다. |
+| `node scripts/smoke-full-flow.mjs setup --codex-judge` 이후 `drive`와 `report` | 통과. 고정 계획으로 두 프로젝트의 독립 작업이 병렬 실행됐다. 세 작업에서 위임 판단 9건 적용, 독립 검사 8건 통과, 로컬 반영 3건 완료. 두 `task/FLOW-1`이 최종 커밋과 일치했다. |
+| `node --test tests/full-flow-contracts.test.mjs tests/control.test.mjs tests/smoke.test.mjs` | 28개 통과, 생략 0개. 판단 근거·권한·계약 누락과 불일치·실행 조건을 검사했다. 변경한 JavaScript 6개 파일의 ESLint도 통과했다. |
+
+Claude 2.1.346이 개발하고 Codex 0.177.4가 위임 판단을 맡았다. 초기 문서 확인·제어 활성화·권한 부여의 TTY 입력은 모의 처리했다. 첫 실행은 판단 근거가 부족해 사람 확인 대기 상태로 보존했다. 판단 자료를 보완한 새 실행에서 세 작업이 완료됐다. 자유 목표의 계획부터 개발까지 연속 실행하는 검사는 NOT_RUN이다.
+
+시나리오 5의 보고서는 선행 작업의 봉인된 증거에서 계약 두 건을 다시 구성한다. 계획 역할 여섯 개의 각 배정에 대해 계약 항목 여덟 개의 해시와 종합 해시를 검사한다. 계약 파일 전체의 SHA-256은 독립 검증 시점의 파일과 반영 커밋 양쪽에 대조한다. 최초 보고서가 배정별 해시와 파일 전체 해시를 직접 비교해 실패한 뒤, 같은 실행 증거에 수정한 보고서 검사만 다시 적용해 통과를 확인했다.
 
 통합 시험은 `CODE_AGENT_DIST` 또는 `../code-agent/dist`의 실제 CLI와 임시 Git 저장소를 사용한다. 연결·실행 기록과 영수증은 합성한다. 생성·전진, 응답 유실·동시 제출·중단 복구, 잘못된 세대·작업·커밋 및 사용 중인 브랜치 거부를 확인한다. 빌드가 없어 생략한 경우 통과로 세지 않는다. 미지원 수신자에게는 실제 작업 브랜치를 안내한다.
 

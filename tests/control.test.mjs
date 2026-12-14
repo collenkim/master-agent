@@ -53,6 +53,24 @@ test('drive 는 두 프로젝트를 위임 판단 → 독립 검증 → 위임 �
   assert.ok(decisions.length >= 10 && decisions.every(d => d.actor === 'ai-delegate' && d.reason && d.evidence.length));
 });
 
+test('판단 근거에 위임 경로와 작업별 기록 허용 여부, 설정 대조 결과만 전달한다', async t => {
+  const f = controlFixture(t, { contractDocuments: { one: { '.code-agent/version': 'fixture-v1' } } });
+  f.grants[0].paths = ['source.mjs', 'doc/work/**'];
+  f.grants[0].note = 'private grant note';
+  await until(f, () => f.store.list('delegation').some(d => d.action === 'deliver' && d.taskId === 'edit-one'));
+  const attempt = attemptOf(f, 'edit-one');
+  const prompt = f.provider.prompts.find(p => p.includes('"action": "deliver"') && p.includes(attempt.codeAgentWorkId));
+  assert.ok(prompt);
+  assert.ok(!prompt.includes(f.grants[0].note));
+  const data = JSON.parse(prompt.slice(prompt.indexOf('\n{')));
+  assert.deepEqual(data.grantPaths, f.grants[0].paths);
+  assert.equal(data.workId, attempt.codeAgentWorkId);
+  assert.equal(data.recipe.codeAgentRecords, true);
+  assert.deepEqual(data.recipe.allowedPaths, ['source.mjs']);
+  assert.deepEqual(data.masterVerification.setupFiles, [{ path: '.code-agent/version', unchanged: true }]);
+  assert.ok(!data.masterVerification.workRecords.includes('source.mjs'));
+});
+
 test('critical·모호한 승인·권한 없음·사람만 동작·master 가 준비하지 않은 동의는 보내지 않고 사람에게 넘긴다', async t => {
   const f = controlFixture(t);
   let attempt = await dispatch(f, 'edit-one');

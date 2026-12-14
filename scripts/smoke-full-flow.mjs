@@ -14,6 +14,7 @@ import { CliProvider, findCli } from '../packages/reasoning/cli-provider.mjs';
 import { Knowledge } from '../packages/knowledge/sources.mjs';
 import { findCodeAgent } from '../packages/code-agent-adapter/discovery.mjs';
 import { createSmokeArtifacts, trackSmokeArtifacts, protectSmokeArtifacts } from './smoke-artifacts.mjs';
+import { verifyCheckout } from './full-flow-contracts.mjs';
 
 // Opt-in live two-project execution. Only project onboarding TTY is emulated.
 // Task approvals/questions, development, verification and delivery use production paths.
@@ -92,9 +93,14 @@ if (action === 'setup') {
     let mission = engine.create({ mode: 'live', taskNumber: 'FLOW-1', requestKey: `full-flow-${randomUUID()}`, goal: 'price-core 할인 함수와 invoice-app 합계 함수를 구현하고, 두 결과를 재사용하는 결제 금액 함수를 통합해 실제 검증·로컬 반영까지 완료한다. 각 작업의 명시된 입력 정책과 기존 검토·승인 절차를 지킨다.', scope: { projectIds: projects.map(p => p.id), groupIds: [] }, criteria });
     const tasks = Object.entries(goals).map(([id, goal]) => {
       const p = projects.find(p => p.id === (id === 'discount' ? 'price-core' : 'invoice-app'));
+      const prepare = p.id === 'invoice-app' ? [
+        '이 임시 프로젝트의 total·checkout 검증은 모두 미리 설치한 prepare(node scripts/link-price-core.cjs)를 사용한다.',
+        '격리된 검증 트리의 무시 경로 node_modules/price-core를 같은 시험의 price-core로 연결한다. 원본 프로젝트와 스크립트 변경은 허용하지 않는다.',
+        '준비 시점 스크립트 원문', readFileSync(join(p.path, 'scripts/link-price-core.cjs'), 'utf8'),
+      ].join('\n') : '';
       return { id, projectId: p.id, domain: p.domains[0], kind: id === 'checkout' ? 'integration' : 'implementation', goal,
         rationale: '도메인별 독립 구현과 선행 산출물을 사용하는 통합', references: p.references, dependsOn: id === 'checkout' ? ['discount', 'total'] : [],
-        criteria: id === 'checkout' ? ['discount', 'total', 'checkout'] : [id], allowedChanges: [`src/${id}.js`, `tests/${id}.test.js`, ...(id !== 'checkout' ? [`contracts/${id}.md`] : [])], exclusions: ['code-agent.json', 'package.json', 'POLICY.md', 'scripts/link-price-core.cjs', 'src/bootstrap.js', 'tests/bootstrap.test.js'], outputs: [`${id}-check`], requiredCapabilities: ['code-agent:claude'], verification: '프로젝트 node:test와 master 독립 검사 통과' };
+        criteria: id === 'checkout' ? ['discount', 'total', 'checkout'] : [id], allowedChanges: [`src/${id}.js`, `tests/${id}.test.js`, ...(id !== 'checkout' ? [`contracts/${id}.md`] : [])], exclusions: ['code-agent.json', 'package.json', 'POLICY.md', 'scripts/link-price-core.cjs', 'src/bootstrap.js', 'tests/bootstrap.test.js'], outputs: [`${id}-check`], requiredCapabilities: ['code-agent:claude'], verification: ['프로젝트 node:test와 master 독립 검사 통과', prepare].filter(Boolean).join('\n') };
     });
     for (const task of tasks) {
       const project = projects.find(p => p.id === task.projectId);
@@ -190,16 +196,18 @@ if (action === 'setup') {
         const directory = join(project.path, '.code-agent/work', consumer.codeAgentWorkId);
         const file = join(project.path, relative);
         if (existsSync(file)) {
-          const { dependencyContracts } = createRequire(import.meta.url)(join(dirname(config.cli), 'dependencyContracts.js'));
+          const { dependencyContracts, claimDigest } = createRequire(import.meta.url)(join(dirname(config.cli), 'dependencyContracts.js'));
           const checked = dependencyContracts(project.path, consumer.codeAgentWorkId), bundleHash = hashFile(file);
           const assignments = readdirSync(directory).filter(name => name.endsWith('.planning.json')).flatMap(name =>
             JSON.parse(readFileSync(join(directory, name), 'utf8')).tasks.flatMap(record => record.attempts.map(a => ({
               taskId: record.task.id, dispatchId: a.dispatchId, status: a.status, contractHash: a.inputParts?.contracts,
-              fileHash: a.inputParts?.files?.[relative], inputHash: a.inputHash,
+              claims: a.inputParts?.claims, fileHash: a.inputParts?.files?.[relative], inputHash: a.inputHash,
             }))));
-          result.contractHandoff = { workId: consumer.codeAgentWorkId, bundleHash, contracts: checked.contracts.map(({ content, ...ref }) => ref), problems: checked.problems, assignments,
-            passed: checked.problems.length === 0 && checked.contracts.length === 2 && assignments.length > 0 &&
-              assignments.every(a => a.contractHash === bundleHash && a.fileHash === bundleHash) };
+          const handoff = { workId: consumer.codeAgentWorkId, bundleHash, contracts: checked.contracts.map(({ content, ...ref }) => ref), problems: checked.problems, assignments };
+          result.contractHandoff = config.scenarioVersion >= 5
+            ? { ...handoff, ...verifyCheckout(store, consumer, project, relative, handoff, claimDigest) }
+            : { ...handoff, passed: checked.problems.length === 0 && checked.contracts.length === 2 && assignments.length > 0 &&
+                assignments.every(a => a.contractHash === bundleHash && a.fileHash === bundleHash) };
         }
       }
       result.passed &&= result.parallelOverlap && result.contractHandoff.passed;
