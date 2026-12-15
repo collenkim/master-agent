@@ -36,7 +36,8 @@ master-agent project knowledge-mode <프로젝트ID> off --revision 3
 - 연결 설정은 별도 `agent-knowledge-binding` 기록이며 프로젝트 revision·카탈로그·수집 목록을 바꾸지 않는다. 처음 만들 때는 `--revision`을 주지 않고, 이후 변경은 현재 설정 버전이 필요하다.
 - shadow·enabled에는 agent-knowledge 프로젝트 ID(`^[a-z0-9][a-z0-9._-]{0,63}$`)가 필요하다. 한 agent-knowledge 프로젝트를 두 master 프로젝트에 연결할 수 없다(`knowledge-project-conflict`).
 - `--allow-link <프로젝트>:<종류,…>`는 이 프로젝트 검색에서 함께 볼 외부 계약이다. 최대 8개, 종류는 `contract`·`dependency`·`api-catalog`만 허용하며 자기 자신·중복은 거부한다. 옵션을 생략하면 기존 허용 목록을 유지하고, `--allow-link none` 하나만 주면 모두 철회한다. 다른 agent-knowledge 프로젝트로 다시 연결하면 허용 목록을 물려받지 않으므로 필요하면 다시 지정한다.
-- `--ranker legacy|bm25|default`·`--segments on|off|default`는 형식 2 생산자에서만 쓰는 이 프로젝트만의 검색 방식 선택이다. 생략하면 기존 값을 유지하고 `default`는 생산자 기본값으로 되돌린다. 전역 기본값과 다른 프로젝트는 바꾸지 않는다. 생산자가 형식 1이거나 고른 순위 방식·분할을 공지하지 않으면 그 프로젝트 검색은 `knowledge-feature-unavailable` 오류이며 다른 방식으로 대신 검색하지 않는다.
+- `--ranker legacy|bm25|vector|hybrid|default`·`--segments on|off|default`는 형식 2 생산자에서만 쓰는 이 프로젝트만의 검색 방식 선택이다. 생략하면 기존 값을 유지하고 `default`는 생산자 기본값으로 되돌린다. 전역 기본값과 다른 프로젝트는 바꾸지 않는다. 생산자가 형식 1이거나 고른 순위 방식·분할을 공지하지 않으면 그 프로젝트 검색은 `knowledge-feature-unavailable` 오류이며 다른 방식으로 대신 검색하지 않는다.
+- `vector`는 로컬 문자 벡터의 코사인 유사도, `hybrid`는 이 유사도와 BM25의 평균을 쓴다. `vector-match`와 `hybrid-match`는 직접 일치로 센다. 두 방식 모두 게시 색인의 범위·세대·해시 대조를 유지한다. 인계용 참조가 없는 작업 트리 미리보기는 사용하지 않는다.
 - `off`는 연결 정보·허용 목록·검색 방식 선택·기존 묶음·비교 기록을 지우지 않는다. 다시 켜면 같은 설정으로 돌아간다.
 
 전체 사용자 프로젝트의 자동 활성화, 전역 설정 교체, 임베딩·벡터 DB 운영은 이 연결의 범위가 아니다.

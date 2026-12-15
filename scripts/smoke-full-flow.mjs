@@ -1,3 +1,4 @@
+import { VerificationTemplates } from '../packages/verification/templates.mjs';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { mkdirSync, writeFileSync, readFileSync, existsSync, readdirSync, appendFileSync } from 'node:fs';
@@ -14,13 +15,15 @@ import { CliProvider, findCli } from '../packages/reasoning/cli-provider.mjs';
 import { Knowledge } from '../packages/knowledge/sources.mjs';
 import { findCodeAgent } from '../packages/code-agent-adapter/discovery.mjs';
 import { createSmokeArtifacts, trackSmokeArtifacts, protectSmokeArtifacts } from './smoke-artifacts.mjs';
+import { deliveryOrder, flowGoal, planFlow } from './full-flow-planner.mjs';
 import { verifyCheckout } from './full-flow-contracts.mjs';
 
 // Opt-in live two-project execution. Only project onboarding TTY is emulated.
 // Task approvals/questions, development, verification and delivery use production paths.
 const [action, location] = process.argv.slice(2);
-assert.ok(['setup', 'drive', 'status', 'report', 'stop'].includes(action), 'setup [--codex-judge] | drive <root> | status <root> | report <root> | stop <root>');
-if (action === 'setup') assert.ok(!location || location === '--codex-judge', 'setup [--codex-judge]');
+const aiPlan = action === 'setup' && location === '--ai-plan';
+assert.ok(['setup', 'drive', 'status', 'report', 'stop'].includes(action), 'setup [--codex-judge|--ai-plan] | drive <root> | status <root> | report <root> | stop <root>');
+if (action === 'setup') assert.ok(aiPlan || !location || location === '--codex-judge', 'setup [--codex-judge|--ai-plan]');
 const save = (file, value) => { mkdirSync(dirname(file), { recursive: true }); writeFileSync(file, JSON.stringify(value, null, 2) + '\n'); };
 const write = (file, value) => { mkdirSync(dirname(file), { recursive: true }); writeFileSync(file, value); };
 const git = (path, args) => execFileSync('git', ['-C', path, ...args], { encoding: 'utf8', windowsHide: true, stdio: 'pipe' }).trim();
@@ -29,7 +32,7 @@ const claudePath = process.env.CLAUDE_CLI?.trim();
 if (action === 'setup') assert.ok(claudePath, 'CLAUDE_CLI에 실제 Claude CLI 경로를 지정해야 전체 흐름 시험을 준비할 수 있습니다.');
 const claude = action === 'setup' ? resolve(claudePath) : null;
 const claudeCommand = action === 'setup' ? findCli('claude', claude) : null;
-const codexJudge = action === 'setup' && location === '--codex-judge';
+const codexJudge = aiPlan || action === 'setup' && location === '--codex-judge';
 const judge = codexJudge ? { provider: 'codex', cliPath: process.env.CODEX_CLI?.trim() } : { provider: 'claude', cliPath: claude };
 if (codexJudge) {
   assert.ok(judge.cliPath, 'CODEX_CLI에 실제 Codex CLI 경로를 지정하세요.');
@@ -66,7 +69,10 @@ if (action === 'setup') {
       save(join(path, 'code-agent.json'), setupManifest);
       docsEnd(path);
       write(join(path, 'README.md'), `# ${id}\n\n격리된 실제 AI 전체 흐름 시험. node --test로 테스트한다.\n`);
-      write(join(path, 'POLICY.md'), policy);
+      write(join(path, 'POLICY.md'), aiPlan ? '# 할인 합계 결제 검증\n' + policy + (id === 'price-core' ? 'discount 할인 함수의 계산과 오류를 검증한다.' : 'total 합계와 checkout 결제 금액은 할인 함수를 재사용하여 검증한다. 합계 자체에는 할인을 적용하지 않는다.') : policy);
+      if (aiPlan) write(join(path, 'CALCULATION.md'), id === 'price-core' ?
+        '# discount 할인 검증 사례\n할인 함수는 100원에 10퍼센트를 적용하면 90원이다. 100퍼센트 할인은 0원이다.\n' :
+        '# total 합계 및 checkout 결제 금액 검증 사례\n합계 함수는 빈 배열에 0을 반환한다. 결제 금액은 합계 100에 할인 10퍼센트를 적용하면 90이다.\n');
       save(join(path, 'package.json'), { name: id, version: '1.0.0', private: true, type: 'commonjs', scripts: { test: 'node --test' } });
       write(join(path, 'src/bootstrap.js'), "module.exports = {};\n");
       write(join(path, 'tests/bootstrap.test.js'), "const test = require('node:test'); const assert = require('node:assert/strict'); test('bootstrap', () => assert.equal(typeof require('../src/bootstrap'), 'object'));\n");
@@ -90,7 +96,7 @@ if (action === 'setup') {
       checkout: 'src/checkout.js는 CommonJS module.exports = { checkout }로 checkout(items, percent)를 제공한다. 같은 프로젝트의 require("./total.js").total과 require("price-core/src/discount.js").discount를 재사용해서 discount(total(items), percent)를 반환한다. 입력 검증은 두 함수의 오류를 그대로 전파하고 계산을 복제하지 않는다. total 결과가 discount의 amount 범위를 넘으면 RangeError를 그대로 전파한다. tests/checkout.test.js에 node:test로 실제 두 모듈을 사용하는 정상·경계·오류 통합 테스트를 작성한다. price-core 의존성 연결은 기존 code-agent.json prepare가 제공한다.',
     };
     const criteria = Object.entries(goals).map(([id, description]) => ({ id, description }));
-    let mission = engine.create({ mode: 'live', taskNumber: 'FLOW-1', requestKey: `full-flow-${randomUUID()}`, goal: 'price-core 할인 함수와 invoice-app 합계 함수를 구현하고, 두 결과를 재사용하는 결제 금액 함수를 통합해 실제 검증·로컬 반영까지 완료한다. 각 작업의 명시된 입력 정책과 기존 검토·승인 절차를 지킨다.', scope: { projectIds: projects.map(p => p.id), groupIds: [] }, criteria });
+    const request = { mode: 'live', taskNumber: 'FLOW-1', requestKey: `full-flow-${randomUUID()}`, goal: 'price-core 할인 함수와 invoice-app 합계 함수를 구현하고, 두 결과를 재사용하는 결제 금액 함수를 통합해 실제 검증·로컬 반영까지 완료한다. 각 작업의 명시된 입력 정책과 기존 검토·승인 절차를 지킨다.', scope: { projectIds: projects.map(p => p.id), groupIds: [] }, criteria };
     const tasks = Object.entries(goals).map(([id, goal]) => {
       const p = projects.find(p => p.id === (id === 'discount' ? 'price-core' : 'invoice-app'));
       const prepare = p.id === 'invoice-app' ? [
@@ -108,7 +114,8 @@ if (action === 'setup') {
       assert.ok(task.allowedChanges.every(file => manifest.stages.some(stage => stage.outputDirs.some(dir => file === dir || file.startsWith(`${dir}/`)))),
         `${task.id}: 모든 제품 파일을 code-agent 단계 출력 위치에 먼저 등록해야 합니다.`);
     }
-    mission = engine.plan(mission.id, { schemaVersion: 1, summary: '두 프로젝트·세 작업 전체 흐름 검증용 고정 계획', unresolved: [], tasks }, mission.revision);
+    if (aiPlan) request.goal = flowGoal(request.goal, tasks);
+    let mission = engine.create(request), planning;
     const scripts = {
       discount: `const {discount:d}=require(${JSON.stringify(join(root, 'price-core/src/discount.js'))}); assert.equal(d(100,10),90); assert.equal(d(19.99,15),16.99); assert.equal(d(0,100),0); assert.equal(d(100,0),100); assert.equal(d(100,100),0); for(const x of [-1,1000001,NaN,Infinity,'1',null,undefined]) assert.throws(()=>d(x,10),RangeError); for(const x of [-1,101,NaN,Infinity,'1',null,undefined]) assert.throws(()=>d(100,x),RangeError);`,
       total: `const {total:t}=require(${JSON.stringify(join(root, 'invoice-app/src/total.js'))}); assert.equal(t([]),0); assert.equal(t([{qty:2,price:9.99},{qty:1,price:5}]),24.98); assert.equal(t([{qty:1,price:0.004},{qty:1,price:0.004}]),0.01); assert.equal(t([{qty:0,price:1000000}]),0); assert.throws(()=>t(null),TypeError); assert.throws(()=>t(new Array(2)),TypeError); assert.throws(()=>t(Array(1001).fill({qty:0,price:0})),RangeError); for(const x of [null,[],1,'x']) assert.throws(()=>t([x]),TypeError); for(const x of [{},{qty:0.5,price:1},{qty:-1,price:1},{qty:1001,price:1},{qty:1,price:1000001},{qty:1,price:NaN},{qty:'1',price:1},{qty:1,price:Infinity}]) assert.throws(()=>t([x]),RangeError);`,
@@ -126,12 +133,21 @@ if (action === 'setup') {
         errors: [{ type: 'TypeError', when: 'items가 배열이 아님; 원소가 객체가 아님·null·배열·빈 자리' },
           { type: 'RangeError', when: '1000개 초과; qty·price 누락 또는 타입·범위 위반' }], checkIds: ['total-independent'] }],
     };
-    const verifier = new LiveVerification(store);
+    const templates = [];
     for (const task of tasks) {
       const ids = task.id === 'checkout' ? ['checkout', 'discount', 'total'] : [task.id];
       const checks = ids.map(id => ({ id: `${id}-independent`, executable: process.execPath, args: [join(root, 'checks', `${id}.cjs`)], criterionIds: task.criteria, timeoutMs: 30000 }));
       checks.push({ id: `${task.id}-project-tests`, executable: process.execPath, args: ['--test'], criterionIds: task.criteria, timeoutMs: 30000 });
-      mission = verifier.configure(mission.id, { schemaVersion: 1, taskId: task.id, allowedPaths: task.allowedChanges, codeAgentRecords: true, delivery: { mode: 'code-agent-commit', metadataPaths: [] }, checks, exports: contracts[task.id] ?? [], artifacts: [{ name: `${task.id}-check`, checkId: `${task.id}-independent` }] }, mission.revision);
+      const recipe = { schemaVersion: 1, taskId: task.id, allowedPaths: task.allowedChanges, codeAgentRecords: true, delivery: { mode: 'code-agent-commit', metadataPaths: [] }, checks, exports: contracts[task.id] ?? [], artifacts: [{ name: `${task.id}-check`, checkId: `${task.id}-independent` }] };
+      templates.push({ id: task.id, domain: task.domain, projectId: task.projectId, kinds: [task.kind], outputs: task.outputs, criteria: task.criteria, recipe });
+    }
+    if (aiPlan) {
+      planning = await planFlow({ root, store, mission, projects, templates, recipes: tasks, provider: new CliProvider({ ...judge, timeoutMs: 300000 }) });
+      mission = store.need('mission', mission.id);
+    } else mission = engine.plan(mission.id, { schemaVersion: 1, summary: '두 프로젝트·세 작업 전체 흐름 검증용 고정 계획', unresolved: [], tasks }, mission.revision);
+    for (const template of templates) {
+      mission = aiPlan ? new VerificationTemplates(store).apply(mission.id, template.id, mission.revision)
+        : new LiveVerification(store).configure(mission.id, template.recipe, mission.revision);
     }
     for (const p of projects) {
       const outside = join(root, 'control', p.id), tokenFile = join(outside, 'controller.token');
@@ -145,11 +161,11 @@ if (action === 'setup') {
     }
     const preflight = Object.keys(scripts).map(id => ({ id, exitCode: spawnSync(process.execPath, [join(root, 'checks', `${id}.cjs`)], { windowsHide: true }).status }));
     assert.ok(preflight.every(c => c.exitCode !== 0), '독립 검사는 구현 전 실패해야 한다');
-    const config = { scenarioVersion: 5, root, missionId: mission.id, database: join(root, 'state.db'), cli, claude, judge, createdAt: new Date().toISOString(), node: process.version,
+    const config = { scenarioVersion: aiPlan ? 6 : 5, planning, root, missionId: mission.id, database: join(root, 'state.db'), cli, claude, judge, createdAt: new Date().toISOString(), node: process.version,
       masterCommit: git(resolve('.'), ['rev-parse', 'HEAD']), codeAgentCliHash: hashFile(cli), codeAgentSnapshot: runtimeSnapshot(cli),
       releaseHome: process.env.CODE_AGENT_RELEASE_HOME ?? null,
       setupEmulated: ['공통 정책 문서 확인 TTY', 'master enable TTY', 'master grant TTY'],
-      scope: '고정 master 계획으로 실제 개발·위임 판단·독립 검증·반영·통합 완료. master 초기 AI 계획 생성은 별도 범위.', projects, tasks, preflight };
+      scope: aiPlan ? '자유 목표의 AI 계획과 지식 비교 후 실제 개발·판단·검증·반영' : '고정 master 계획으로 실제 개발·위임 판단·독립 검증·반영·통합 완료. master 초기 AI 계획 생성은 별도 범위.', projects, tasks, preflight };
     save(configFile, config);
     console.log(JSON.stringify({ stage: 'prepared', root, missionId: mission.id, preflight }));
   } finally { store.close(); }
@@ -218,6 +234,13 @@ if (action === 'setup') {
       result.passed &&= result.judgmentCount > 0 && result.taskBranches.length === config.projects.length &&
         result.taskBranches.every(p => p.ready && p.branch === 'task/FLOW-1' && p.update.state === 'completed' && p.taskBranch.commit === p.commit);
     }
+    if (config.scenarioVersion >= 6) {
+      const plan = store.need('mission', m.id).plans.at(-1);
+      result.deliveryOrder = m.tasks.filter(t => t.state === 'succeeded').map(t =>
+        deliveryOrder((kind, id) => store.need(kind, id), store.need('evidence', t.evidenceIds.at(-1))));
+      result.passed &&= result.deliveryOrder.length === 3 && plan.analysisId === config.planning.analysisId && config.planning.enabledItems > 0 &&
+        config.planning.citations.length === 3 && config.planning.citations.every(t => t.refs.length > 0);
+    }
     save(join(root, 'report.json'), result);
     return result;
   };
@@ -238,7 +261,7 @@ if (action === 'setup') {
     else {
       assert.equal(hashFile(config.cli), config.codeAgentCliHash, '준비 이후 code-agent CLI가 변경됐습니다. 고정 빌드로 새 실험을 준비하세요.');
       const host = new ControlHost(store, { cliPath: config.cli, pollMs: 2000, followTimeoutMs: 4 * 3600000 });
-      const real = new CliProvider({ ...(config.judge ?? { provider: 'claude', cliPath: config.claude }), timeoutMs: 300000 });
+      const real = new CliProvider({ ...(config.judge ?? { provider: 'claude', cliPath: config.claude }), timeoutMs: config.scenarioVersion === 6 ? 600000 : 300000 });
       const provider = { name: real.name, generate: async request => {
         const id = randomUUID(); write(join(root, 'judgments', `${id}.prompt.txt`), request.prompt);
         const result = await real.generate(request); save(join(root, 'judgments', `${id}.json`), result);

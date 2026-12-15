@@ -121,4 +121,6 @@ master-agent mission run <목표ID> --simulate
 
 `node scripts/smoke-planner.mjs --provider claude` 또는 `--provider codex`는 합성 정책·코드로 실제 CLI 계획 생성을 확인한다. 실제 모델 사용량이 발생하며 테스트 저장소와 계획·보고서는 `ai-smoke-*` 실행 폴더에 남으며 [산출물 보존 규칙](verification.md#smoke-산출물-보존)을 따른다. 일반 `npm test`는 모델을 호출하지 않는다.
 
+[실제 모델 연동 검사](verification.md#ai-계획과-다섯-프로젝트-연동)의 `setup --ai-plan`은 운영자가 지정한 합성 목표와 검증 템플릿을 사용한다. 모델이 만든 작업의 프로젝트·종류·도메인·허용 경로·제외 경로·선행 작업·산출물·완료 조건·실행 능력을 대조한다. 계약과 다르면 준비를 중단한다. 같은 목표를 별도 DB에서 enabled로 분석하고 실제 배정은 shadow 분석 한 건에만 연결한다.
+
 계획 활성화 뒤에는 [code-agent 관리 실행](code-agent-control.md)과 [독립 검증](live-verification.md)으로 진행한다. 범위 변경이 필요한 실패는 [재계획 인계](replanning.md)로 새 계획에 연결한다.

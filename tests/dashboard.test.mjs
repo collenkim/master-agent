@@ -31,7 +31,11 @@ test('dashboard includes all registered projects, preserves question IDs and nev
   const p = fixture.projects[0];
   store.put('observation', { id: p.id, status: 'observed', recordedAt: new Date().toISOString(), state: state(p) });
   store.put('control-binding', { id: p.id, controller: 'master', owner: true, tokenFile: 'SECRET-TOKEN-PATH', policy: { secret: 'SECRET-POLICY' } });
+  store.put('decision', { id: 'decision-fixture', missionId: mission.id, at: '2099-01-01T00:00:00Z',
+    actor: 'operator', action: 'review-recovery', evidence: ['SECRET-EVIDENCE'], reason: 'SECRET-REASON' });
   const result = dashboardSnapshot(store);
+  assert.deepEqual(result.missions[0].audit.decisions[0], { id: 'decision-fixture', actor: 'operator', at: '2099-01-01T00:00:00Z',
+    action: 'review-recovery', evidenceCount: 1 });
   assert.equal(result.projects.length, 3);
   const project = result.projects.find(x => x.id === p.id);
   assert.equal(project.observation.stale, false);

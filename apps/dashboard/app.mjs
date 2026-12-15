@@ -27,13 +27,42 @@ const hostLabel = (execution, provider) => !execution ? `개발 host 프로젝�
   : execution.mode === 'both' ? `${hostNames[execution.main]} 주 · ${hostNames[otherHost(execution.main)]} 교차 검증` : `${hostNames[execution.mode]} 단독`;
 let latest, inFlight, timer;
 
+function decisionPanel(m) {
+  if (!m.audit) return '';
+  const { decisions, verified, failed, attempts, holds, nextAction } = m.audit;
+  const done = m.tasks.filter(t => t.state === 'succeeded').length;
+  const retry = latest.requests.some(r => r.id === m.id && ['waiting', 'failed', 'interrupted', 'queued'].includes(r.state));
+  return `<section class="audit">
+    <h3>진행과 검증</h3>
+    <p>완료 작업 ${done} / ${m.tasks.length} · 실행 시도 ${attempts} · 독립 검사 통과 ${verified}건 / 실패 ${failed}건 · 복구 검토 대기 ${holds}건</p>
+    <p>다음 동작 <code>${escape(nextAction)}</code>
+    ${retry ? `<button type="button" class="show-recovery" data-id="${escape(m.id)}">보완 후 이어 실행 위치로 이동</button>` : ''}</p>
+    <h3>최근 결정</h3><ol class="events">${decisions.map(d => `<li><time>${escape(date(d.at))}</time> ${escape(d.actor)} · ${escape(d.action)} · 근거 ${d.evidenceCount}건
+      <small>결정 ID <code>${escape(d.id)}</code></small></li>`).join('') || '<li>기록 없음</li>'}</ol>
+  </section>`;
+}
+
+function filterMembers() {
+  const query = $('member-search').value.trim().toLowerCase();
+  const boxes = [...document.querySelectorAll('#group-members input')];
+  for (const box of boxes) box.parentElement.hidden = !box.parentElement.textContent.toLowerCase().includes(query);
+  $('member-count').textContent = `선택 ${boxes.filter(b => b.checked).length}개 · 표시 ${boxes.filter(b => !b.parentElement.hidden).length}개`;
+}
+
 function render() {
   if (!latest) return;
   const { projects, missions, counts } = latest;
   $('metrics').innerHTML = [[counts.projects, '등록 프로젝트'], [counts.activeMissions, '진행 중 목표'], [counts.attention, '판단·점검 필요 프로젝트'], [counts.unavailable, '조회 오류·오래된 관측']]
     .map(([value, label]) => `<article class="metric"><span>${label}</span><strong>${value}</strong></article>`).join('');
   const query = $('search').value.toLocaleLowerCase(), filter = $('filter').value;
-  const visible = projects.filter(p => `${p.name} ${p.id} ${p.path} ${p.work?.id ?? ''} ${p.activity?.ids.join(' ') ?? ''}`.toLocaleLowerCase().includes(query) &&
+  const groupSelect = $('project-group'), previous = groupSelect.value;
+  const options = '<option value="">전체 그룹</option>' + latest.groups.map(g => `<option value="${escape(g.id)}">${escape(g.name)}</option>`).join('');
+  if (groupSelect.innerHTML !== options) {
+    groupSelect.innerHTML = options;
+    groupSelect.value = latest.groups.some(g => g.id === previous) ? previous : '';
+  }
+  const group = latest.groups.find(g => g.id === groupSelect.value);
+  const visible = projects.filter(p => (!group || group.projectIds.includes(p.id)) && `${p.name} ${p.id} ${p.path} ${p.work?.id ?? ''} ${p.activity?.ids.join(' ') ?? ''}`.toLocaleLowerCase().includes(query) &&
     (filter === 'all' || filter === 'attention' && attention(p) || filter === 'unavailable' && unavailable(p) || filter === 'working' && (p.work || p.activity)));
   $('project-count').textContent = `${visible.length} / ${projects.length}`;
   const openProjects = new Set([...document.querySelectorAll('#projects details[open]')].map(e => e.dataset.id));
@@ -71,6 +100,7 @@ function render() {
     ${m.error ? `<p class="error">${escape(m.error)}</p>` : ''}
     ${['blocked', 'setup-required'].includes(m.status) ? `<p class="error">${escape(m.reason)}</p>` : ''}
     <div class="table-wrap"><table><thead><tr><th>작업 / 프로젝트</th><th>상태</th><th>단계 / 실행 호스트</th><th>사유 / 다음 행동</th><th>마지막 진행</th></tr></thead><tbody>${m.tasks.map(t => `<tr><td>${escape(t.taskId)}<small>${escape(t.projectId)}</small></td><td>${badge(t.status)}</td><td>${escape(t.phase ?? '—')}<small>${escape(t.executionHost ?? '호스트 확인 전')}</small></td><td>${escape(t.reason)}<small>${escape(t.nextAction)}</small>${t.knowledge ? `<small>${escape(knowledgeLabel(t.knowledge))}</small>` : ''}${t.guidance ? `<small class="error">${escape(t.guidance)}</small>` : ''}</td><td>${escape(date(t.lastProgressAt))}</td></tr>`).join('')}</tbody></table></div>
+    ${decisionPanel(m)}
     <h3>최근 이벤트</h3><ol class="events">${m.events.map(e => `<li><time>${escape(date(e.at))}</time> ${escape(e.type)} ${escape(e.taskId)}</li>`).join('') || '<li>기록 없음</li>'}</ol>
     ${m.pullRequests?.projects.map(p => `<section><h3>${escape(p.projectName)} · ${escape(p.status)}</h3>
       <p>PR 브랜치: <code>${escape(p.branch ?? '확인 필요')}</code> · 마지막 반영 커밋: <code>${escape(p.commit ?? '없음')}</code></p>
@@ -108,6 +138,13 @@ async function refresh({ afterPending = false } = {}) {
   })();
   return inFlight;
 }
+$('project-group').addEventListener('change', render);
+$('member-search').addEventListener('input', filterMembers);
+$('group-members').addEventListener('change', filterMembers);
+for (const id of ['members-add', 'members-remove']) $(id).addEventListener('click', () => {
+  for (const box of document.querySelectorAll('#group-members input')) if (!box.parentElement.hidden) box.checked = id === 'members-add';
+  filterMembers();
+});
 $('search').addEventListener('input', render); $('filter').addEventListener('change', render);
 $('refresh').addEventListener('click', refresh);
 void refresh();
@@ -254,7 +291,8 @@ function openGroup(id) {
   $('group-create-help').hidden = Boolean(editingGroup);
   $('group-id').value = editingGroup?.id ?? ''; $('group-id').disabled = Boolean(editingGroup);
   $('group-name').value = editingGroup?.name ?? ''; $('group-description').value = editingGroup?.description ?? '';
-  $('group-members').innerHTML = editingGroup ? latest.projects.map(p => `<label class="member"><input type="checkbox" name="member" value="${escape(p.id)}" ${editingGroup.projectIds.includes(p.id) ? 'checked' : ''}>${escape(p.name || p.id)}</label>`).join('') || '<p>아래 버튼으로 이 그룹에 새 프로젝트를 등록하세요.</p>' : '';
+  $('group-members').innerHTML = editingGroup ? latest.projects.map(p => `<label class="member"><input type="checkbox" name="member" value="${escape(p.id)}" ${editingGroup.projectIds.includes(p.id) ? 'checked' : ''}>${escape(p.name || p.id)} · ${escape(p.id)}</label>`).join('') || '<p>아래 버튼으로 이 그룹에 새 프로젝트를 등록하세요.</p>' : '';
+  filterMembers();
   renderDrafts();
   $('group-dialog').showModal();
 }
@@ -417,6 +455,11 @@ document.addEventListener('click', async event => {
     button.disabled = true;
     try { const receipt = await post('/api/projects/pair/retry', { commandId: button.dataset.id }); $('action-status').textContent = receipt.state === 'paired' ? '제어 연결을 등록했습니다.' : `연결 결과: ${receipt.state} ${receipt.error?.message ?? ''}`; await refresh(); }
     catch (error) { $('action-status').textContent = error.message; } finally { button.disabled = false; }
+  }
+  if (button.classList.contains('show-recovery')) {
+    const target = [...document.querySelectorAll('#requests .continue-request')].find(b => b.dataset.id === button.dataset.id);
+    target?.focus();
+    target?.scrollIntoView({ block: 'center' });
   }
   if (button.classList.contains('continue-request')) {
     button.disabled = true;

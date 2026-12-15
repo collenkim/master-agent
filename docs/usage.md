@@ -38,7 +38,7 @@ master-agent group list
 | `CODE_AGENT_SOURCE` | 업데이트 smoke가 임시 복사할 code-agent 소스 저장소를 지정한다. | `../code-agent`를 사용한다. | `scripts/smoke-dashboard-updates.mjs` |
 | `CODE_AGENT_RELEASE_HOME` | 전체 흐름 smoke에서 code-agent 릴리스 저장소 설정을 보존하고 재개 시 복원한다. | master-agent가 별도 기본값을 지정하지 않고 code-agent의 설정을 따른다. 업데이트 smoke는 격리된 임시 위치를 사용한다. | `scripts/smoke-full-flow.mjs`, `scripts/smoke-dashboard-updates.mjs` |
 | `CLAUDE_CLI` | 실제 모델 smoke와 smoke 집계에 사용할 Claude 실행 파일 또는 JS 진입점 경로를 지정한다. 셸 래퍼는 직접 지정하지 않는다. 일반 계획 CLI는 `--ai-cli` 또는 자동 탐색을 사용한다. | 모델 smoke 준비·집계에는 필수다. 답변 문맥 시험은 명시한 `--ai-cli`가 우선하며, 준비된 전체 흐름의 조회·실행은 저장된 설정을 사용한다. | `scripts/smoke.mjs`, `scripts/smoke-full-flow.mjs`, `scripts/smoke-answer-context.mjs` |
-| `CHROME_PATH` | 브라우저 smoke의 Chrome 실행 파일을 지정한다. | `C:/Program Files/Google/Chrome/Application/chrome.exe`를 사용한다. 다른 설치 위치와 Linux에서는 명시한다. | `scripts/browser.mjs` |
+| `LOCALAPPDATA` | 하위 `AgentBrowserRuntime/state.json`에서 준비된 Linux Chromium 자동화 클라이언트를 찾는다. | 미설치·비활성 시 브라우저 검사를 실행할 수 없다. 로컬 브라우저 대체 실행은 없다. | `scripts/browser.mjs` |
 | `MASTER_AGENT_SMOKE_ROOT` | smoke 산출물의 상위 폴더를 지정한다. | 실행 작업 폴더의 `.master-agent`를 사용한다. | `scripts/smoke-artifacts.mjs` |
 | `MASTER_AGENT_KNOWLEDGE_CLI`, `MASTER_AGENT_KNOWLEDGE_CONFIG`, `MASTER_AGENT_KNOWLEDGE_DB`, `MASTER_AGENT_KNOWLEDGE_RETRIEVAL_CONFIG`, `MASTER_AGENT_KNOWLEDGE_TIMEOUT_MS` | agent-knowledge CLI·설정·DB·검색 설정·호출 제한 시간을 지정한다. 값의 조건은 [모드와 연결 설정](agent-knowledge.md#모드와-연결-설정)을 따른다. | CLI가 없으면 연결하지 않으며 모든 프로젝트가 agent-knowledge 근거 없이 계획한다. | `packages/knowledge/agent-knowledge.mjs` |
 
@@ -174,7 +174,7 @@ master-agent mission stop <목표ID> <시도ID> --mode pause
 ```powershell
 master-agent project knowledge <프로젝트ID>
 master-agent project knowledge-mode <프로젝트ID> shadow --knowledge-project <AK프로젝트>
-master-agent project knowledge-mode <프로젝트ID> enabled --revision <설정버전> [--allow-link <AK프로젝트>:contract,api-catalog | --allow-link none]... [--ranker legacy|bm25|default] [--segments on|off|default]
+master-agent project knowledge-mode <프로젝트ID> enabled --revision <설정버전> [--allow-link <AK프로젝트>:contract,api-catalog | --allow-link none]... [--ranker legacy|bm25|vector|hybrid|default] [--segments on|off|default]
 master-agent project knowledge-mode <프로젝트ID> off --revision <설정버전>
 ```
 

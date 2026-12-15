@@ -67,3 +67,6 @@ dialog{width:min(650px,94vw);max-height:90vh;overflow:auto;background:#171f2c;co
 .history-archive { margin-top: 28px; padding: 16px 20px; border: 1px solid #43516a; border-radius: 8px; background: #121a26; }
 .history-archive > summary { font-size: 16px; }
 .history-archive > summary span { display: block; margin-top: 6px; font-size: 12px; }
+
+#group-members .member[hidden] { display: none; }
+.audit code { overflow-wrap: anywhere; }

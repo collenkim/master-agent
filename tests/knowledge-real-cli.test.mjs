@@ -46,7 +46,7 @@ const BETA = {
   'docs/contract-decision.md': '# 계약 결정\n\n이벤트 이름은 order.cancelled로 확정했다.\n',
 };
 
-function realSetup(t, { retainGenerations } = {}) {
+function realSetup(t, { retainGenerations, ranker } = {}) {
   const root = temporary(t);
   const repos = {};
   for (const [name, files] of Object.entries({ alpha: ALPHA, beta: BETA })) {
@@ -71,7 +71,7 @@ function realSetup(t, { retainGenerations } = {}) {
   for (const [id, domain, source] of [['alpha', 'order', 'docs/business-rules.md'], ['beta', 'settlement', 'docs/overview.md']]) {
     const p = engine.catalog.register({ id, name: id, path: repos[id], domains: [domain], capabilities: ['simulation'], constraints: [], currentPlans: [], references: ['fixture'] });
     knowledge.collect(id, { schemaVersion: 1, sources: [{ path: source, kind: 'policy' }] }, p.revision);
-    setBinding(store, id, { mode: 'enabled', knowledgeProject: id });
+    setBinding(store, id, { mode: 'enabled', knowledgeProject: id, ranker });
   }
   const mission = engine.create({ goal: '주문 취소 가능 기간을 확인하고 주문 취소 이벤트 계약을 정리한다', requestKey: 'real-ak', mode: 'simulation',
     scope: { projectIds: ['alpha', 'beta'], groupIds: [] }, criteria: [{ id: 'c1', description: '주문 취소 이벤트 계약과 정산 되돌림을 확인한다' }] });
@@ -211,3 +211,17 @@ test('실제 agent-knowledge: 재색인 전에 원본이 바뀐 확정 항목은
     assert.ok(decision.payload.refs.every(r => r.itemId !== BR));
   }
 });
+
+for (const ranker of ['vector', 'hybrid']) {
+  test('실제 agent-knowledge의 프로젝트별 순위 선택과 계획 근거 대조 ' + ranker, { skip: !available && 'agent-knowledge 빌드 없음' }, async t => {
+    const f = realSetup(t, { ranker }), calls = [];
+    const { mission, analysis } = await f.planner.analyze(f.mission.id, provider(calls), { expectedRevision: f.mission.revision });
+    assert.equal(mission.state, 'planned');
+    assert.equal(analysis.knowledge.outcome, 'used');
+    const { retrieval, items } = calls[0].context.knowledge;
+    assert.equal(retrieval.projects.length, 2);
+    for (const p of retrieval.projects) assert.equal(p.producer.ranker.name, ranker);
+    assert.ok(items.length && items.every(i => i.forProject === i.producerProjectId && !i.itemId.includes('BR-099')));
+    verifiedBundle(f.store, analysis.knowledge.bundleId, analysis.knowledge.bundleHash);
+  });
+}

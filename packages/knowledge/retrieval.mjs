@@ -21,7 +21,7 @@ export const SELECTION_VERSION = 'master-knowledge-select-2';
 /** 형식 2 검색은 프로젝트마다 질의 전체를 한 요청으로 보낸다 — 후보 순서가 생산자 directRank 기준이라 선택 규칙 판이 다르다 */
 export const SELECTION_VERSION_V2 = 'master-knowledge-select-3';
 export const SEARCH_V1 = 'agent-knowledge.search@1', SEARCH_V2 = 'agent-knowledge.search@2';
-export const RANKERS = Object.freeze(['legacy', 'bm25']);
+export const RANKERS = Object.freeze(['legacy', 'bm25', 'vector', 'hybrid']);
 /** 계획 근거 세대 임대 기간(초). 배정·이어 실행·재부착 때 갱신한다. 운영 정책의 확정 수치가 아니다 */
 export const LEASE_TTL_SECONDS = 3 * 86400;
 const INDEX_ID = /^[0-9a-f]{32}$/;
@@ -29,7 +29,7 @@ export const LIMITS = Object.freeze({ queries: 8, queryChars: 512, perQuery: 10,
   contextBytes: 1024 * 1024, headroom: 64 * 1024, minBytes: 4 * 1024, deadlineMs: 60000, minCallMs: 1000, links: 8, diagnostics: 32, shadowItems: 40 });
 const AK_PROJECT = /^[a-z0-9][a-z0-9._-]{0,63}$/;
 const KEBAB = /^[a-z][a-z0-9-]{0,63}$/;
-const DIRECT_REASONS = new Set(['keyword-match', 'explicit-key', 'path-overlap']);
+const DIRECT_REASONS = new Set(['keyword-match', 'vector-match', 'hybrid-match', 'explicit-key', 'path-overlap']);
 const STATUSES = new Set(['confirmed_policy', 'observed_behavior', 'verified_experience', 'unverified', 'conflicted']);
 const COMMIT = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/, SHA256 = /^[0-9a-f]{64}$/;
 const TIMESTAMP = /^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:[.][0-9]{1,9})?(?:Z|[+-][0-9]{2}:[0-9]{2})$/;

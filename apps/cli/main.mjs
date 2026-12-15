@@ -51,7 +51,7 @@ code-agent는 설치된 명령에서 자동 탐색합니다. --cli는 별도 빌
   project sources <ID>                현재 근거 출처·해시·경로 조회
   project search <ID> <검색어>         근거에서 문장과 줄 번호 검색
   project knowledge <ID>              agent-knowledge 연결 모드·환경 변수 연결 상태 조회(검색 호출 없음)
-  project knowledge-mode <ID> off|shadow|enabled [--knowledge-project <AK프로젝트>] [--allow-link <AK프로젝트>:<종류,…>|none]... [--ranker legacy|bm25|default] [--segments on|off|default] [--revision <N>]
+  project knowledge-mode <ID> off|shadow|enabled [--knowledge-project <AK프로젝트>] [--allow-link <AK프로젝트>:<종류,…>|none]... [--ranker legacy|bm25|vector|hybrid|default] [--segments on|off|default] [--revision <N>]
                                       프로젝트별 agent-knowledge 검색 모드(기본 off). 기존 설정은 그 --revision이 필요하고 off는 기록을 지우지 않음
                                       --ranker·--segments는 형식 2 생산자에서만 쓰는 이 프로젝트만의 선택(생략은 유지, default는 생산자 기본값)
   project control <ID> [--cli <경로>] --controller <이름> --token-file <절대경로>

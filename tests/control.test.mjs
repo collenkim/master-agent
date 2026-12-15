@@ -233,6 +233,15 @@ test('통신 계약 실행의 프롬프트는 세션에 기대 상태를 다시 
   const control = hostPrompt(ticket);
   assert.ok(!control.includes('sha256:x') && !control.includes('"expectedState"') && !control.includes('기대 상태와 다르면'));
   assert.match(control, /다시 대조하지 말고/);
+  assert.match(control, /반영 동의 판단 전에 직접 실행/);
+  assert.doesNotMatch(control, /커밋 후 master가/);
+  for (const sessionId of [undefined, 'continuation']) {
+    const prompt = hostPrompt({ ...ticket, sessionId, recipe: { delivery: { mode: 'code-agent-commit' } } });
+    assert.match(prompt, /반영 동의 판단 전에 직접 실행.*로컬 커밋 후 master가 같은 검사를 다시 실행/);
+    assert.doesNotMatch(prompt, /반영 뒤 직접 실행하는 독립 검사/);
+    assert.match(prompt, /계획의 별도 확인 항목에는 master가 수행할 검사 ID, 각 검사 시점과 결과·산출물 기록/);
+    assert.match(prompt, /실행 전에는 통과로 기록하지 마세요/);
+  }
   // master의 독립 검사·범위 제약은 code-agent 요구·테스트로 옮기지 않는다.
   assert.match(control, /독립 검사입니다. 프로젝트 밖 검사 스크립트를 작업 안에서 실행하거나 code-agent의 수락 기준·테스트 케이스로 옮기지 마세요/);
 });

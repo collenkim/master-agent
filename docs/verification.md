@@ -2,7 +2,43 @@
 
 현재 구현의 검사 방법과 확인 범위를 정리한다. 기능과 후속 작업은 [구현 현황](implementation.md)을 따른다.
 
-## 최신 검증
+## AI 계획과 다섯 프로젝트 연동
+
+2026-12-15 Windows·Node.js 24에서 합성 저장소와 격리된 설정 경로를 사용했다. 테스트는 이번 변경과 관련된 범위만 실행했다.
+
+| 범위 | 확인 결과 |
+| --- | --- |
+| 계획·계약·검색 | `tests/full-flow-planner.test.mjs`, `tests/full-flow-contracts.test.mjs`, `tests/knowledge-real-cli.test.mjs`, `tests/smoke.test.mjs`에서 검증 계약 불일치 거부, 실제 CLI의 vector·hybrid 직접 일치와 참조 고정, 실행 전제를 확인했다. |
+| 위임·인계 | `tests/control.test.mjs`의 반영 동의·프롬프트·통합 진행·보류 관련 5건 통과. 모의 호스트로 검사 순서와 사람 보류를 확인했다. `tests/full-flow-planner.test.mjs`의 순서 검사도 실제 할인 증거와 별도 오류 사례에서 확인했다. |
+| 복구·재계획 | `tests/recovery.test.mjs`, `tests/replan.test.mjs`, `tests/delivery-reconcile.test.mjs`, `tests/request-host.test.mjs` 통과. 재부착·다른 호스트 및 세션 격리 검사는 임시 CLI와 모의 호스트를 사용했다. |
+| 대시보드 | `tests/dashboard.test.mjs`의 결정 요약·민감 정보 제외 검사 통과. `scripts/smoke-dashboard-groups.mjs`와 `scripts/smoke-dashboard-request-host.mjs`에서 그룹 필터·표시 항목 일괄 선택·결정 표시·재실행 없는 위치 이동과 1440·390·320px 화면을 확인했다. 각 검사에 사용자별 AgentBrowserRuntime의 독립 Linux Chromium 세션을 사용했다. |
+| 외부 워커 | 첫 시험에서 검증된 할인 커밋과 두 검사, 같은 목표의 enabled 지식 참조를 대조했다. Claude Sonnet의 agent-planning 요구 초안은 ready, agent-review의 구현 재검토는 no-findings였다. 별도 사후 검사이며 운영 배정이나 승인 상태를 바꾸지 않는다. |
+
+시나리오 6은 Codex가 합성 목표를 계획하고 위임 판단을 맡으며 Claude가 개발한다. 초기 정책 확인·제어 활성화·권한 부여의 TTY만 모의 처리한다. 작업 ID, 허용 파일, 산출물 연결과 검증 명령은 시험 운영자가 정한다. 계획을 고정안으로 대체하지 않는다. 같은 목표를 `enabled.db`에서 분석해 참고 자료 4개와 세 작업의 인용을 확인했다. `state.db`에서는 shadow 모드로 두 프로젝트의 정책 문서 일치를 비교하고 이 계획만 실행했다.
+
+첫 시험에서 할인 작업은 수정 요청 후 승인과 반영을 마쳤다. 합계 작업은 판단 시간 초과로 보류됐다. 두 번째 시험에서 합계 작업은 반영 전 검사와 반영 뒤 재검사의 구분이 불명확해 사람 검토로 넘어갔다. 두 보류 기록은 유지했다. 워커 안내를 실제 검증 순서에 맞추고 보고서에서 봉인된 확인 기록·영수증에 연결된 위임 판단·커밋 후 재검사를 시간순으로 대조한다.
+
+수정 후 새 시험에서 할인과 합계 작업의 요구사항이 승인됐고 두 작업이 병렬로 진행됐다. 할인은 반영 전후 검사 두 건씩과 로컬 커밋까지 확인했다. 합계는 사용자 결정에 따라 기존 분석·영향 조사 문서를 보존하고 설계부터 재실행했다. 함수형 원소의 TypeError를 TC-8에, 산출물 확인을 TC-24에 연결하고 로컬 반영과 원격 금지를 계획 확인 항목으로 분리했다. 독립 검토에서 기존 차단 지적 두 건이 해소됐다.
+
+**시나리오 6 전체는 미통과다.** 합계 계획의 독립 검사와 결과 기록 누락으로 위임 판단이 사람 검토로 전환됐다. 합계 구현·결제 통합은 NOT_RUN이다. 후속 배정에는 검사 ID, 시점과 결과·산출물 기록을 계획 확인 항목에 포함하도록 안내를 보완했다. 안내의 모의 검사는 통과했으며 이 추가 안내로 실제 모델을 다시 실행하지 않았다. 설계 보완 결정은 시험 DB의 `operator-design-feedback` 이벤트에 있다. 해당 결정은 계획 승인으로 쓰지 않는다.
+
+운영 프로젝트 변경, 실제 호스트 간 실행권 이전, 실제 모델로 중단·재계획까지 연속 실행하는 검사는 NOT_RUN이다. 임시 합성 목표와 모의 복구 경로를 구분해 검사했다. 운영 전환에는 별도의 대상과 승인이 필요하다.
+
+### 시나리오 6 재현
+
+다섯 저장소를 같은 상위 경로에 두고 각 CLI와 워커를 빌드한다. `CLAUDE_CLI`, `CODEX_CLI`, `CODE_AGENT_CLI`는 실제 실행 파일 경로로 지정하고 시험 전용 `MASTER_AGENT_SMOKE_ROOT`, `CODE_AGENT_HOME`, `CODE_AGENT_RELEASE_HOME`을 쓴다. 실제 모델 사용료가 발생한다. 아래 명령은 master-agent 루트에서 실행하며 `<root>`는 준비 결과의 폴더다.
+
+```text
+node scripts/smoke-full-flow.mjs setup --ai-plan
+node scripts/smoke-full-flow.mjs drive <root>
+node scripts/smoke-full-flow.mjs report <root>
+```
+
+실행 종료와 전체 성공은 구분한다. `report.json`의 `passed`가 참이려면 세 작업과 두 프로젝트의 TASK 브랜치, 병렬 구간, 의존 계약 인계, 판단 기록, 계획 연결과 검사 순서가 모두 확인되어야 한다. 사람이 확인해야 할 항목은 `state.db`에 남고 임의로 재승인하지 않는다.
+
+할인 작업이 성공한 뒤 별도 호스트 설정과 `CODE_AGENT_LIVE_EVAL=1`로 `node scripts/smoke-flow-workers.mjs <root> <host.json>`을 실행한다. 두 DB는 읽기 전용으로 열며 결과를 `worker-audit-*/report.json`에 저장한다. 시험 폴더는 아래 보존 정책을 따르므로 장기 운영 이력과 구분한다.
+
+## 이전 회귀 검사
 
 Windows·Node.js 24.19.0과 아래 로컬 빌드에서 얻은 결과다. 필수 검사 결과만 기록하며 선택 실행은 아래 재현 절차에서 구분한다.
 
@@ -44,7 +80,7 @@ Windows·Node.js 24.19.0과 아래 로컬 빌드에서 얻은 결과다. 필수 
 | `node scripts/smoke-full-flow.mjs setup --codex-judge` 이후 `drive`와 `report` | 통과. 고정 계획으로 두 프로젝트의 독립 작업이 병렬 실행됐다. 세 작업에서 위임 판단 9건 적용, 독립 검사 8건 통과, 로컬 반영 3건 완료. 두 `task/FLOW-1`이 최종 커밋과 일치했다. |
 | `node --test tests/full-flow-contracts.test.mjs tests/control.test.mjs tests/smoke.test.mjs` | 28개 통과, 생략 0개. 판단 근거·권한·계약 누락과 불일치·실행 조건을 검사했다. 변경한 JavaScript 6개 파일의 ESLint도 통과했다. |
 
-Claude 2.1.346이 개발하고 Codex 0.177.4가 위임 판단을 맡았다. 초기 문서 확인·제어 활성화·권한 부여의 TTY 입력은 모의 처리했다. 첫 실행은 판단 근거가 부족해 사람 확인 대기 상태로 보존했다. 판단 자료를 보완한 새 실행에서 세 작업이 완료됐다. 자유 목표의 계획부터 개발까지 연속 실행하는 검사는 NOT_RUN이다.
+Claude 2.1.346이 개발하고 Codex 0.177.4가 위임 판단을 맡았다. 초기 문서 확인·제어 활성화·권한 부여의 TTY 입력은 모의 처리했다. 첫 실행은 판단 근거가 부족해 사람 확인 대기 상태로 보존했다. 판단 자료를 보완한 새 실행에서 세 작업이 완료됐다. 이 고정 계획 결과와 이번 [AI 계획 검사](#ai-계획과-다섯-프로젝트-연동)는 별도 실행이다.
 
 시나리오 5의 보고서는 선행 작업의 봉인된 증거에서 계약 두 건을 다시 구성한다. 계획 역할 여섯 개의 각 배정에 대해 계약 항목 여덟 개의 해시와 종합 해시를 검사한다. 계약 파일 전체의 SHA-256은 독립 검증 시점의 파일과 반영 커밋 양쪽에 대조한다. 최초 보고서가 배정별 해시와 파일 전체 해시를 직접 비교해 실패한 뒤, 같은 실행 증거에 수정한 보고서 검사만 다시 적용해 통과를 확인했다.
 
@@ -81,7 +117,7 @@ agent-knowledge 연결은 `knowledge-retrieval.test.mjs`·`knowledge-v2.test.mjs
 
 설치·적용 시험인 `scripts/smoke-dashboard-updates.mjs`는 code-agent 소스의 격리 사본, 로컬 bare remote, 전용 키·릴리스 저장소와 프로젝트를 사용한다. `CODE_AGENT_SOURCE`의 기본값은 `../code-agent`다. 네트워크 다운로드와 받은 소스의 설치·빌드 스크립트를 실행하므로 계약 fixture 시험과 구분한다.
 
-실제 모델 시험은 사용량이 발생한다. 앞선 답 문맥과 전체 흐름은 `CLAUDE_CLI`를 지정한 뒤 아래 명령으로 재현한다. 전체 흐름은 고정 master 계획으로 시작하며 `setup`이 출력한 격리 root를 같은 OS 사용자로 사용한다.
+실제 모델 시험은 사용량이 발생한다. 앞선 답 문맥과 전체 흐름은 `CLAUDE_CLI`를 지정한 뒤 아래 명령으로 재현한다. 기본 전체 흐름은 고정 master 계획으로 시작하며 `setup`이 출력한 격리 root를 같은 OS 사용자로 사용한다.
 
 ```powershell
 node scripts/smoke-answer-context.mjs
@@ -91,7 +127,7 @@ node scripts/smoke-full-flow.mjs status <root>
 node scripts/smoke-full-flow.mjs report <root>
 ```
 
-Claude가 개발을 실행하고 Codex가 위임 판단을 담당하게 하려면 `CODEX_CLI`도 지정하고 준비 단계에서 `node scripts/smoke-full-flow.mjs setup --codex-judge`를 사용한다. 기본 판단 호스트는 Claude다. 새 시나리오(5)는 기존 완료 조건에 더해 판단 결과가 있고 두 프로젝트의 `task/FLOW-1`이 각 최종 반영 커밋과 일치해야 통과한다. 초기 master 계획은 고정하며 모델이 직접 만든 자유 목표 계획은 별도로 검증한다.
+Claude가 개발을 실행하고 Codex가 위임 판단을 담당하게 하려면 `CODEX_CLI`도 지정하고 준비 단계에서 `node scripts/smoke-full-flow.mjs setup --codex-judge`를 사용한다. 기본 판단 호스트는 Claude다. 고정 계획 시나리오(5)는 기존 완료 조건에 더해 판단 결과가 있고 두 프로젝트의 `task/FLOW-1`이 각 최종 반영 커밋과 일치해야 통과한다. 초기 master 계획은 고정하며 모델이 직접 만든 자유 목표 계획은 별도로 검증한다.
 
 검증 상태나 완료 조건을 수동으로 바꿔 성공시키지 않는다. 미반환·미확인 실행은 성공이나 중복 실행으로 바꾸지 않는다.
 

@@ -24,7 +24,7 @@
     <p class="muted">설치 내용 확인 → code-agent 릴리스 설치 → 프로젝트별 적용 내용 확인 → 적용 및 버전 확인. 작업·승인 진행 중인 프로젝트는 건너뜁니다.</p>
     <p class="muted">건너뜀 사유는 code-agent의 업데이트 가능 여부 조회 결과입니다. 현재 브랜치의 작업 조회와 달리 다른 브랜치의 미완료 작업도 업데이트를 막을 수 있습니다. 저장된 작업 상태이며 프로세스 실행 여부를 뜻하지 않습니다.</p>
     <section id="updates" aria-label="업데이트 결과"></section>
-    <div class="toolbar"><h2>프로젝트 <span id="project-count" class="muted"></span></h2><div class="filters"><button id="new-project" type="button">프로젝트 수동 등록</button><label>검색 <input id="search" type="search" placeholder="프로젝트·작업·경로"></label><label>표시 <select id="filter"><option value="all">전체</option><option value="attention">판단·점검 필요</option><option value="unavailable">조회 오류·오래된 관측</option><option value="working">현재 작업 있음</option></select></label></div></div>
+    <div class="toolbar"><h2>프로젝트 <span id="project-count" class="muted"></span></h2><div class="filters"><button id="new-project" type="button">프로젝트 수동 등록</button><label>그룹 <select id="project-group"><option value="">전체 그룹</option></select></label><label>검색 <input id="search" type="search" placeholder="프로젝트·작업·경로"></label><label>표시 <select id="filter"><option value="all">전체</option><option value="attention">판단·점검 필요</option><option value="unavailable">조회 오류·오래된 관측</option><option value="working">현재 작업 있음</option></select></label></div></div>
     <section id="projects" class="projects" aria-label="등록 프로젝트"></section>
     <div class="toolbar"><h2>목표별 진행</h2><span class="muted">저장된 master 실행 기록</span></div>
     <section id="missions" aria-label="목표별 작업"></section>
@@ -61,7 +61,7 @@
     <label>그룹 ID<input id="group-id" required placeholder="예: commerce"></label>
     <label>그룹 이름<input id="group-name" required placeholder="예: 커머스 서비스"></label>
     <label>유지보수 범위<textarea id="group-description" rows="3" placeholder="이 그룹이 담당하는 서비스와 유지보수 범위"></textarea></label>
-    <div id="group-composition"><fieldset><legend>소속 프로젝트</legend><div id="group-members"></div><button id="group-new-project" type="button">새 프로젝트 수동 등록</button><div id="group-drafts"></div></fieldset>
+    <div id="group-composition"><fieldset><legend>소속 프로젝트</legend><div class="filters"><label>프로젝트 이름·ID <input type="search" id="member-search"></label><button type="button" id="members-add">표시 항목 선택</button><button type="button" id="members-remove">표시 항목 해제</button><span id="member-count" role="status"></span></div><div id="group-members"></div><button id="group-new-project" type="button">새 프로젝트 수동 등록</button><div id="group-drafts"></div></fieldset>
     <p class="muted">새 프로젝트는 그룹 저장 시 함께 등록됩니다. 취소하면 입력한 새 프로젝트도 저장되지 않습니다.</p>
     <p class="muted">프로젝트를 제외해도 이미 접수한 요청의 대상은 바뀌지 않습니다.</p></div>
     <p id="group-create-help" class="muted">빈 그룹을 만듭니다. 저장 후 구성 편집에서 프로젝트를 추가하세요.</p>

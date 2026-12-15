@@ -22,6 +22,21 @@ try {
   const click = selector => evaluate(`document.querySelector(${JSON.stringify(selector)}).click()`);
   const screenshot = async name => writeFileSync(join(artifacts, name), Buffer.from((await send('Page.captureScreenshot', { format: 'png' })).data, 'base64'));
   await waitFor('document.querySelectorAll(".delete-group").length === 2');
+  await click('#missions summary');
+  await waitFor('document.querySelector(".audit").textContent.includes("결정 ID")');
+  await evaluate('document.getElementById("project-group").value="empty-delete";document.getElementById("project-group").dispatchEvent(new Event("change"))');
+  assert.equal(await evaluate('document.getElementById("project-count").textContent'), '0 / 3');
+  await evaluate('document.getElementById("project-group").value="";document.getElementById("project-group").dispatchEvent(new Event("change"))');
+  await click('.edit-group[data-id="' + groupId + '"]');
+  await evaluate('document.getElementById("member-search").value=' + JSON.stringify(f.fixture.projects[0].id) + ';document.getElementById("member-search").dispatchEvent(new Event("input"))');
+  const count = () => evaluate('document.querySelectorAll("#group-members input:checked").length');
+  const prior = await count();
+  await click('#members-remove');
+  assert.equal(await count(), prior - 1);
+  await click('#members-add');
+  assert.equal(await count(), prior);
+  await evaluate('document.getElementById("group-dialog").close()');
+  await click('#missions summary');
   assert.equal(await evaluate('Boolean(window.injected || document.querySelector("#groups img"))'), false);
   for (const width of [1440, 390, 320]) {
     await send('Emulation.setDeviceMetricsOverride', { width, height: 1000, deviceScaleFactor: 1, mobile: width < 800 });

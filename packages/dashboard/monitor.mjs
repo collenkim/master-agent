@@ -27,7 +27,12 @@ export function dashboardSnapshot(store, { live = false, refreshing = false, int
       const cached = completed.get(mission.id);
       const detail = terminalMission(mission) && cached?.revision === mission.revision ? cached : engine.describe(mission.id);
       if (terminalMission(mission)) completed.set(mission.id, detail); else completed.delete(mission.id);
-      return { id: mission.id, goal: text(mission.goal), mode: mission.mode, state: mission.state, ...detail.progress,
+      const checks = detail.verifications.flatMap(v => list(v.checks));
+      const audit = { attempts: detail.attempts.length, holds: detail.recoveryHolds.length, nextAction: text(detail.nextAction),
+        verified: checks.filter(c => c.passed === true).length, failed: checks.filter(c => c.passed === false).length,
+        decisions: [...detail.decisions].sort((a, b) => b.at.localeCompare(a.at)).slice(0, 8)
+          .map(d => ({ id: d.id, at: d.at, actor: text(d.actor), action: text(d.action), evidenceCount: list(d.evidence).length })) };
+      return { id: mission.id, goal: text(mission.goal), mode: mission.mode, state: mission.state, ...detail.progress, audit,
         pullRequests: mission.mode === 'live' ? missionPullRequests(store, mission.id) : null,
         reason: text(requestsById.get(mission.id)?.error?.message ?? mission.reason),
         tasks: detail.progress.tasks.map(task => ({ ...task, goal: text(detail.taskDetails.find(t => t.id === task.taskId)?.goal) })),

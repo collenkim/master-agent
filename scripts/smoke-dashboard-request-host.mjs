@@ -79,6 +79,14 @@ try {
   assert.deepEqual(saved.execution, { mode: 'both', main: 'claude' }); assert.equal(saved.provider, 'claude'); assert.deepEqual(launched, [saved.id]);
   assert.match(await text('requests'), /host: Claude 주 · Codex 교차 검증/);
 
+  const mission = '#missions details[data-id="' + saved.id + '"]';
+  await evaluate('document.querySelector(' + JSON.stringify(mission + ' summary') + ').click()');
+  const recovery = mission + ' .show-recovery';
+  const focused = await evaluate('document.querySelector(' + JSON.stringify(recovery) + ').click(); document.activeElement.matches(".continue-request") && document.activeElement.dataset.id');
+  assert.equal(focused, saved.id);
+  assert.deepEqual(launched, [saved.id], '위치 이동은 재실행을 제출하지 않는다');
+  assert.equal(f.store.need('target-request', saved.id).revision, saved.revision);
+
   // code-agent that reports readiness per run mode: only confirmed readiness is selectable.
   const mode = (state, blocking = []) => ({ ready: state === 'ready', state, blocking });
   const untrusted = mode('project-untrusted', [{ host: 'codex', code: 'codex-project-untrusted', message: 'Codex 가 이 저장소를 신뢰하지 않아 프로젝트 설정·hook 을 껐습니다' }]);

@@ -49,6 +49,12 @@ master-agent mission list --db .master-agent/demo.db
 
 데모는 세 프로젝트의 고정 계획을 모의 실행해 `simulation-complete`로 끝난다. 실제 프로젝트 개발 완료와 구분한다. 설치·진단·배포 기능의 제공 범위는 [구현 현황](docs/implementation.md)을 따른다.
 
+### 작업과 결정 기록
+
+`master-agent mission list`에서 목표 ID를 찾고 `master-agent mission show <ID>`로 계획·결정·검증 근거·이벤트를 조회한다. 위임 처리와 사람이 검토할 항목은 `master-agent mission escalations <ID>`에서 확인한다. 다른 디렉터리에서 조회할 때는 같은 `--db`를 지정한다.
+
+SQLite의 `records`에는 목표별 시도와 판단 사유·주체·근거, 검증 결과를 저장한다. `events`에는 진행 순서가 남는다. 관리 대상으로 접수한 요청만 이 기록에 포함된다. 별도 개발 세션의 변경 이력은 각 프로젝트의 Git 로그와 검증 문서에 남는다. [격리된 통합 검사](docs/verification.md#ai-계획과-다섯-프로젝트-연동)는 별도 DB를 쓴다.
+
 ## 개발 검사와 선택 실행
 
 기본 검사는 `npm.cmd run check`, `npm.cmd run lint`, `npm.cmd test`로 실행한다. check는 구문·문서 링크와 앵커를, lint는 미사용 변수·import와 미정의 이름을 검사한다. 테스트 파일은 프로세스·파일 경합을 줄이기 위해 최대 4개씩 실행한다. CI는 Windows·Ubuntu의 Node 24.x에서 `npm ci --ignore-scripts` 후 같은 검사를 실행한다. 외부 code-agent·agent-knowledge 빌드가 필요한 계약·연동 시험은 빌드가 없는 환경에서 건너뛴다. 빌드 위치 지정은 [환경 변수](docs/usage.md#환경-변수)를 따른다.
@@ -57,7 +63,7 @@ master-agent mission list --db .master-agent/demo.db
 
 | 명령 | 실행 전제와 범위 |
 | --- | --- |
-| `npm.cmd run smoke:browser` | Chrome이 필요하며 `CHROME_PATH`로 지정한다. Windows 기본 위치는 `C:/Program Files/Google/Chrome/Application/chrome.exe`다. `smoke-dashboard-*.mjs`를 실행하며 업데이트·PC 신뢰 시험에는 code-agent 빌드와 Git·npm도 필요하다. |
+| `npm.cmd run smoke:browser` | 사용자별 AgentBrowserRuntime의 Linux Chromium과 `automation-client.cjs`를 사용한다. `smoke-dashboard-*.mjs`를 실행하며 업데이트·PC 신뢰 시험에는 code-agent 빌드와 Git·npm도 필요하다. |
 | `npm.cmd run smoke:code-agent` | code-agent CLI를 자동 탐색하거나 `CODE_AGENT_CLI`로 지정한다. 상태·요청함 전송·지원 계약을 검사한다. 요청함 전송 시험에는 테스트 대역을 포함한 code-agent 공개 빌드가 필요하다. |
 | `npm.cmd run smoke:model` | `CLAUDE_CLI`와 code-agent 빌드가 필요하다. 전체 흐름 준비→실행→보고, 답변 문맥, 계획 분석을 검사하며 실제 모델 사용료가 발생한다. 전체 흐름 보고가 실패하면 다음 시험을 실행하지 않는다. |
 
@@ -67,7 +73,7 @@ master-agent mission list --db .master-agent/demo.db
 
 ## 전체 현황 대시보드
 
-실행·재시작·상태 확인·종료와 옵션은 [실행과 연결](docs/ui.md#실행과-연결)을 따른다. 같은 DB의 등록 프로젝트 전체를 관측하며 master 목표가 없는 독립 code-agent 작업도 포함한다. 화면에서 프로젝트·그룹·요청·작업 단계·질문·승인·이력을 확인한다.
+실행·재시작·상태 확인·종료와 옵션은 [실행과 연결](docs/ui.md#실행과-연결)을 따른다. 같은 DB의 등록 프로젝트 전체를 관측하며 master 목표가 없는 독립 code-agent 작업도 포함한다. 그룹별로 프로젝트를 필터링하고 선택한 목표의 최근 결정, 독립 검사 건수와 복구 대기를 확인한다.
 
 - 등록·편집·삭제는 [프로젝트와 서비스 그룹](docs/ui.md#프로젝트와-서비스-그룹)을 따른다.
 - 관측과 타임라인의 표시·수집 범위는 [요청과 진행 관제](docs/ui.md#요청과-진행-관제)를 따른다.
