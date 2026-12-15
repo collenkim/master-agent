@@ -239,6 +239,8 @@ test('통신 계약 실행의 프롬프트는 세션에 기대 상태를 다시 
   const control = hostPrompt(ticket);
   assert.ok(!control.includes('sha256:x') && !control.includes('"expectedState"') && !control.includes('기대 상태와 다르면'));
   assert.match(control, /다시 대조하지 말고/);
+  assert.match(control, /문서 보완 시 최초 불일치 단계/);
+  assert.doesNotMatch(control, /previousVerification/);
   assert.match(control, /반영 동의 판단 전에 직접 실행/);
   assert.doesNotMatch(control, /커밋 후 master가/);
   for (const sessionId of [undefined, 'continuation']) {
@@ -355,6 +357,12 @@ test('반영 확인이 위임 수정 요청을 받으면 검증된 시도라도 
   assert.equal(runs.length, 2, '다시 준비한 반영 확인 전에 다시 검증했다');
   assert.ok(Date.parse(runs[1].finishedAt) <= Date.parse(delivers[1].recordedAt));
   assert.ok(f.calls.some(c => c.project === 'one' && c.type === 'submit' && c.payload.mode === 'continue' && c.payload.prompt.includes(instruction)));
+  const retry = f.calls.find(c => c.project === 'one' && c.type === 'submit' && c.payload.prompt.includes(instruction)).payload.prompt;
+  const { previousVerification } = JSON.parse(retry.slice(retry.indexOf('\n{')));
+  assert.equal(previousVerification.runId, runs[0].id);
+  assert.deepEqual(previousVerification.artifacts, runs[0].artifacts);
+  assert.equal(previousVerification.checks[0].outputHash, runs[0].checks[0].outputHash);
+  assert.ok(!('output' in previousVerification.checks[0]) && !('diagnostic' in previousVerification.checks[0]));
   assert.equal(f.store.list('evidence').find(e => e.attemptId === one.id).verificationRunId, runs[1].id);
 });
 

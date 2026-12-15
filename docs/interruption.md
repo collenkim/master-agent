@@ -40,4 +40,4 @@ master-agent mission reconcile-verification <목표ID> <시도ID> --revision <�
 
 `mission show`의 `analyses`·`recoveries`에서 분석 중단을, `commands`에서 명령별 반환을, `reconciliations`에서 대조 판단을 확인한다. 명령 반환 기록이 없는 실행은 소급 확인하지 않는다.
 
-code-agent 통신 경로의 실행 중 정지·취소는 [mission stop](code-agent-control.md)으로 제공한다. 미반환 명령·중단된 반영 검사 정리와 분석 예약의 자동 만료는 지원하지 않는다. DB를 직접 수정하거나 저장된 PID로 프로세스를 종료하는 우회 절차는 제공하지 않는다. 중단·복구를 포함한 실제 모델 연속 시험은 [남은 작업](implementation.md#남은-작업)을 따른다.
+code-agent 통신 경로의 실행 중 정지·취소는 [mission stop](code-agent-control.md)으로 제공한다. 미반환 명령·중단된 반영 검사 정리와 분석 예약의 자동 만료는 지원하지 않는다. DB를 직접 수정하거나 저장된 PID로 프로세스를 종료하는 우회 절차는 제공하지 않는다. 실행기만 중단한 [실제 모델 복구 시험](verification.md#실제-모델-복구와-실행기-재부착)은 기존 실행 ID로 재부착하고 중복 재부착을 거부하는지 확인한다. 외부 호스트 자체를 종료하지 않는다.

@@ -1,4 +1,4 @@
-import { assertSealed } from '../verification/seal.mjs';
+import { decisionEvidence } from '../verification/decision-evidence.mjs';
 import { randomUUID } from 'node:crypto';
 import { hostname } from 'node:os';
 import { contractLines, predecessorContracts } from '../verification/handoff-contracts.mjs';
@@ -180,12 +180,8 @@ export class DecisionDelegation {
     const grant = await this.grantFor(client, consent.action, attempt, m);
     if (!grant) return this.escalate({ m, attempt, kind: 'consent', target, reason: `${consent.action} 위임 권한이 없습니다 — 사람이 code-agent master grant 로 주거나 직접 응답합니다.` });
     const state = await host.inspect(project, undefined, session);
-    const verification = consent.action === 'deliver' ? this.store.need('verification-run', attempt.verificationRunId) : null;
-    if (verification) {
-      assertSealed(verification);
-      requireThat(verification.state === 'verified' && verification.missionId === m.id && verification.attemptId === attempt.id,
-        'invalid-evidence', '현재 시도의 독립 검증 결과가 아닙니다.');
-    }
+    const evidence = consent.action === 'deliver' ? decisionEvidence(this.store, m.id, attempt) : null;
+    const verification = evidence?.run;
     const setupFiles = ['.code-agent/version', '.code-agent/templates.json', '.code-agent/approvals/docs.jsonl',
       '.code-agent/models.json', '.code-agent/codex-models.json', '.code-agent/execution.json'];
     const verifiedPaths = verification?.changedPaths ?? [];
@@ -197,9 +193,7 @@ export class DecisionDelegation {
       recipe: attempt.recipe ? { allowedPaths: attempt.recipe.allowedPaths, codeAgentRecords: attempt.recipe.codeAgentRecords === true,
         exports: attempt.recipe.exports ?? [], contractDocuments: (attempt.recipe.exports ?? []).filter(c => c.documentPath).map(c => ({ path: c.documentPath, lines: contractLines(c) })),
         checks: attempt.recipe.checks.map(c => ({ id: c.id, criterionIds: c.criterionIds })) } : null,
-      masterVerification: verification ? { runId: verification.id, state: verification.state,
-        checks: verification.checks.map(({ id, passed, exitCode, outputHash, diagnosticHash }) => ({ id, passed, exitCode, outputHash, diagnosticHash })),
-        artifacts: verification.artifacts.map(({ name, checkId, path, digest }) => ({ name, checkId, path, digest })),
+      masterVerification: verification ? { ...evidence.summary,
         changedPaths: verification.changedPaths,
         workRecords: verifiedPaths.filter(path => codeAgentRecord(path, attempt.codeAgentWorkId)),
         setupFiles: setupFiles.map(path => {

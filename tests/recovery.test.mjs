@@ -26,7 +26,13 @@ test('실패 진단·판단을 먼저 저장하고 동일 세션에 수정 계�
     assert.ok(f.engine.describe(f.mission.id).decisions.some(d => d.type === 'decide-recovery' || d.kind === 'decide-recovery' || d.proposal?.action === 'repair'));
     return execute(ticket, options);
   };
-  const result = await f.recover({ async generate({ context }) {
+  const result = await f.recover({ async generate({ context, schema }) {
+    const refs = [...new Set(context.references)];
+    assert.deepEqual(schema.properties.references.items.enum, refs);
+    assert.deepEqual(schema.properties.steps.items.properties.references.items.enum, refs);
+    assert.deepEqual(schema.properties.steps.items.properties.paths.items.enum, context.recipe.allowedPaths);
+    assert.equal(schema.properties.steps.items.properties.paths.minItems, 1);
+    assert.equal(schema.properties.alternatives.items.enum, undefined);
     assert.match(context.failure.checks[0].diagnostic, /AssertionError/);
     assert.equal(context.failure.checks[0].exitCode, 1);
     assert.match(context.currentCode[0].content, /value = 3/);

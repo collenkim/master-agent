@@ -1,3 +1,4 @@
+import { decisionEvidence } from '../verification/decision-evidence.mjs';
 import { logHostError } from '../runner/diagnostics.mjs';
 import { randomUUID } from 'node:crypto';
 import { Engine, taskState } from './engine.mjs';
@@ -346,13 +347,17 @@ export class LiveExecution {
       // 이어 실행은 작업 자신의 변경이 원본을 바꿀 수 있으므로 봉인 묶음·연결 범위만 다시 확인한다(모드와 무관). 수집한 정책 문서의 변경은 위 continuationInputs가 막는다
       if (task.knowledgeRefs?.length) taskEvidence(this.store, m.plans.at(-1), task);
       if (followup) revisionFollowup(this.store, current, state, followup.id, sessionId);
+      const requests = delegated ? changeRequests(this.store, current) : [];
+      const previousVerification = current.state === 'verified' && (followup?.action === 'deliver' || requests.some(r => r.action === 'deliver'))
+        ? decisionEvidence(this.store, m.id, current).summary : undefined;
       const d = this.engine.decision(m, 'continue-live', { reason: followup ? reason : '기존 작업 ID와 현재 code-agent 실행 가능 상태를 확인했습니다.', automatic,
-        evidence: [current.decisionId, `code-agent-state:${state.stateVersion}`, ...(followup ? [followup.id] : [])], alternatives: ['현재 상태 유지', '기존 작업 계속'], nextAction: task.goal, verification: task.verification });
+        evidence: [current.decisionId, `code-agent-state:${state.stateVersion}`, ...(followup ? [followup.id] : []), ...(previousVerification ? [previousVerification.runId] : [])], alternatives: ['현재 상태 유지', '기존 작업 계속'], nextAction: task.goal, verification: task.verification });
       current.invocationId = randomUUID(); current.state = 'running'; taskState(m, current.taskId).state = 'running'; m.state = 'executing'; m.reason = '개발 호스트 계속 실행';
       const prepared = { ...current, decisionId: d.id, expectedState, sessionId, task, project, goal: m.goal, criteria: m.criteria, inputContracts: predecessorContracts(this.store, m, task),
         ...(recovery ? { recovery: { runId: recovery.id, proposal: recovery.proposal, tree: recovery.tree } } : {}),
+        ...(previousVerification ? { previousVerification } : {}),
         ...(followup ? { note: '문서 보완만 요청합니다. 계획·반영 동의는 별도로 준비하세요.\n기존 수정 요청: ' + followup.reason + '\n추가 보완 지시: ' + reason } : {}),
-        ...(delegated && current.delegationNote ? { note: `${current.delegationNote}${changeRequests(this.store, current).map(d => `\n확인 요청 ${d.target}(${d.action}) 수정 요청 전문: ${d.reason}`).join('')}\n위임 판단 결과를 확인하고 ca-next 절차대로 이어 간다.` } : {}),
+        ...(delegated && current.delegationNote ? { note: `${current.delegationNote}${requests.map(d => `\n확인 요청 ${d.target}(${d.action}) 수정 요청 전문: ${d.reason}`).join('')}\n위임 판단 결과를 확인하고 ca-next 절차대로 이어 간다.` } : {}),
         inputEvidence: task.dependsOn.flatMap(dep => taskState(m, dep).evidenceIds.map(e => this.store.need('evidence', e))) };
       host.validateTicket?.(prepared);
       this.engine.save(m, 'live-continued', { attemptId, decisionId: d.id });
