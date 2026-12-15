@@ -114,8 +114,6 @@ if (action === 'setup') {
       assert.ok(task.allowedChanges.every(file => manifest.stages.some(stage => stage.outputDirs.some(dir => file === dir || file.startsWith(`${dir}/`)))),
         `${task.id}: 모든 제품 파일을 code-agent 단계 출력 위치에 먼저 등록해야 합니다.`);
     }
-    if (aiPlan) request.goal = flowGoal(request.goal, tasks);
-    let mission = engine.create(request), planning;
     const scripts = {
       discount: `const {discount:d}=require(${JSON.stringify(join(root, 'price-core/src/discount.js'))}); assert.equal(d(100,10),90); assert.equal(d(19.99,15),16.99); assert.equal(d(0,100),0); assert.equal(d(100,0),100); assert.equal(d(100,100),0); for(const x of [-1,1000001,NaN,Infinity,'1',null,undefined]) assert.throws(()=>d(x,10),RangeError); for(const x of [-1,101,NaN,Infinity,'1',null,undefined]) assert.throws(()=>d(100,x),RangeError);`,
       total: `const {total:t}=require(${JSON.stringify(join(root, 'invoice-app/src/total.js'))}); assert.equal(t([]),0); assert.equal(t([{qty:2,price:9.99},{qty:1,price:5}]),24.98); assert.equal(t([{qty:1,price:0.004},{qty:1,price:0.004}]),0.01); assert.equal(t([{qty:0,price:1000000}]),0); assert.throws(()=>t(null),TypeError); assert.throws(()=>t(new Array(2)),TypeError); assert.throws(()=>t(Array(1001).fill({qty:0,price:0})),RangeError); for(const x of [null,[],1,'x']) assert.throws(()=>t([x]),TypeError); for(const x of [{},{qty:0.5,price:1},{qty:-1,price:1},{qty:1001,price:1},{qty:1,price:1000001},{qty:1,price:NaN},{qty:'1',price:1},{qty:1,price:Infinity}]) assert.throws(()=>t([x]),RangeError);`,
@@ -141,6 +139,8 @@ if (action === 'setup') {
       const recipe = { schemaVersion: 1, taskId: task.id, allowedPaths: task.allowedChanges, codeAgentRecords: true, delivery: { mode: 'code-agent-commit', metadataPaths: [] }, checks, exports: contracts[task.id] ?? [], artifacts: [{ name: `${task.id}-check`, checkId: `${task.id}-independent` }] };
       templates.push({ id: task.id, domain: task.domain, projectId: task.projectId, kinds: [task.kind], outputs: task.outputs, criteria: task.criteria, recipe });
     }
+    if (aiPlan) request.goal = flowGoal(request.goal, tasks, templates);
+    let mission = engine.create(request), planning;
     if (aiPlan) {
       planning = await planFlow({ root, store, mission, projects, templates, recipes: tasks, provider: new CliProvider({ ...judge, timeoutMs: 300000 }) });
       mission = store.need('mission', mission.id);

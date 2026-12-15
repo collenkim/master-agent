@@ -69,6 +69,24 @@ function changeRequests(store, attempt) {
   const turn = attempt.turns.at(-1);
   return store.list('delegation').filter(d => d.attemptId === attempt.id && d.kind === 'consent' && d.state === 'changes-requested' && Date.parse(d.recordedAt) >= Date.parse(turn.at));
 }
+// 위임 수정 회차가 문서 불일치로 끝난 경우, 같은 세션에 한 번 더 수동 보완을 요청한다.
+// 열린 동의·질문·임대와 실제 동의 영수증 검사는 자동 경로와 동일하게 유지한다.
+function revisionFollowup(store, attempt, state, id, sessionId) {
+  const previous = attempt.turns.at(-2), last = attempt.turns.at(-1);
+  const decision = store.get('delegation', id);
+  requireThat(previous && previous.id === attempt.delegatedTurnId && sessionId &&
+    previous.result?.sessionId === sessionId && previous.result.control?.sessionConfirmed !== false &&
+    ['plan', 'deliver'].includes(state.work?.phase) && state.resume?.next?.action === state.work.phase + '-consent' &&
+    (state.work.phase !== 'deliver' || attempt.state === 'verified') &&
+    ['needs-human', 'reapproval-required'].includes(state.resume.code) &&
+    decision?.attemptId === attempt.id && decision.workId === attempt.codeAgentWorkId &&
+    decision.kind === 'consent' && decision.action === state.work.phase && decision.verdict === 'request-changes' &&
+    decision.state === 'changes-requested' && Date.parse(previous.at) <= Date.parse(decision.recordedAt) &&
+    Date.parse(decision.finishedAt) <= Date.parse(last.at) &&
+    !store.list('escalation').some(e => e.attemptId === attempt.id && e.state === 'open'),
+  'invalid-revision-followup', '같은 세션의 직전 계획·반영 수정 요청만 수동으로 이어갈 수 있습니다.');
+  return decision;
+}
 function ready(state, workId, fresh, owner, delegated = false, revising = false) {
   requireThat(state && typeof state.stateVersion === 'string', 'invalid-remote-state', '상태 버전이 필요합니다.');
   requireThat(ownsLease(state, owner), 'remote-busy', '다른 호스트의 임대가 남아 있습니다. 종료·해제를 확인하세요.');
@@ -283,7 +301,7 @@ export class LiveExecution {
       return this.engine.describe(m.id);
     });
   }
-  async continue(id, attemptId, host, { expectedRevision, expectedState, recoveryRunId, automatic = false, wait = true } = {}) {
+  async continue(id, attemptId, host, { expectedRevision, expectedState, recoveryRunId, automatic = false, wait = true, revisionDecision, reason } = {}) {
     requireThat(host?.mode === 'live' && host.name === 'code-agent' && host.transport === 'code-agent-master' && typeof host.inspect === 'function' && typeof host.execute === 'function', 'invalid-runner', 'code-agent 관리 실행 호스트가 필요합니다.');
     string(expectedState, 'expectedState');
     const before = this.engine.checked(id, expectedRevision), attempt = before.attempts.find(a => a.id === attemptId);
@@ -295,12 +313,19 @@ export class LiveExecution {
     requireThat(attempt.turns.at(-1).result.control?.sessionConfirmed !== false, 'unconfirmed-session', 'code-agent가 실행 세션을 확인하지 못했습니다. 새 세션으로 대체하지 않고 상태 확인을 기다립니다.');
     const state = await host.inspect(project, expectedState, sessionId);
     requireThat(state.stateVersion === expectedState, 'stale-remote-state', '상태 버전이 다릅니다.');
-    // 통신 계약: 검증된 시도는 code-agent 작업이 반영 자리를 떠났거나 반영 확인이 위임 수정 요청을 받았을 때만 이어 간다(반영 자리에서 다시 검증한다)
-    requireThat(attempt.state !== 'verified' || state.work?.id === attempt.codeAgentWorkId && (state.work.phase !== 'deliver' || revisingTurn(this.store, attempt, state)),
-      'invalid-state', '검증된 시도는 같은 작업이 반영 자리를 떠났거나 반영 확인이 위임 수정 요청을 받았을 때만 이어 갑니다.');
     // 직전 회차가 기다린 동의·질문을 위임 판단(사람이 준 권한 범위)으로 모두 처리했으면 그 회차에 한해 이어 간다 — 승인 자체는 code-agent 가 확인했다
     const delegated = Boolean(attempt.delegatedTurnId && attempt.delegatedTurnId === attempt.turns.at(-1)?.id);
-    ready(state, attempt.codeAgentWorkId, false, leaseOwner(attempt.turns.at(-1).result, attempt), delegated, delegated && host.transport === 'code-agent-master' && revisingTurn(this.store, attempt, state));
+    let followup;
+    if (revisionDecision !== undefined) {
+      requireThat(!automatic && !recoveryRunId && !delegated && typeof reason === 'string' && reason.trim() && reason.length <= 2000,
+        'invalid-revision-followup', '계획·반영 추가 보완은 사유를 명시한 수동 이어 실행만 가능합니다.');
+      followup = revisionFollowup(this.store, attempt, state, string(revisionDecision, 'revisionDecision'), sessionId);
+    }
+    // 통신 계약: 검증된 시도는 code-agent 작업이 반영 자리를 떠났거나 반영 확인이 위임 수정 요청을 받았을 때만 이어 간다(반영 자리에서 다시 검증한다)
+    requireThat(attempt.state !== 'verified' || state.work?.id === attempt.codeAgentWorkId && (state.work.phase !== 'deliver' || followup || revisingTurn(this.store, attempt, state)),
+      'invalid-state', '검증된 시도는 같은 작업이 반영 자리를 떠났거나 반영 확인이 위임 수정 요청을 받았을 때만 이어 갑니다.');
+    ready(state, attempt.codeAgentWorkId, false, leaseOwner(attempt.turns.at(-1).result, attempt), delegated,
+      Boolean(followup) || delegated && revisingTurn(this.store, attempt, state));
     if (automatic) {
       requireThat((delegated || state.request?.status === 'confirmed' && state.approval?.status === 'approved') && !state.findings?.blocking && !denialsBlock(attempt.turns.at(-1)?.result),
         'remote-unapproved', '자동 계속 실행에는 기존 요구 확정·승인(또는 그 회차의 위임 판단 처리)·권한 확인이 필요합니다.');
@@ -320,11 +345,13 @@ export class LiveExecution {
       const task = m.plans.at(-1).proposal.tasks.find(t => t.id === current.taskId);
       // 이어 실행은 작업 자신의 변경이 원본을 바꿀 수 있으므로 봉인 묶음·연결 범위만 다시 확인한다(모드와 무관). 수집한 정책 문서의 변경은 위 continuationInputs가 막는다
       if (task.knowledgeRefs?.length) taskEvidence(this.store, m.plans.at(-1), task);
-      const d = this.engine.decision(m, 'continue-live', { reason: '기존 작업 ID와 현재 code-agent 실행 가능 상태를 확인했습니다.', automatic,
-        evidence: [current.decisionId, `code-agent-state:${state.stateVersion}`], alternatives: ['현재 상태 유지', '기존 작업 계속'], nextAction: task.goal, verification: task.verification });
+      if (followup) revisionFollowup(this.store, current, state, followup.id, sessionId);
+      const d = this.engine.decision(m, 'continue-live', { reason: followup ? reason : '기존 작업 ID와 현재 code-agent 실행 가능 상태를 확인했습니다.', automatic,
+        evidence: [current.decisionId, `code-agent-state:${state.stateVersion}`, ...(followup ? [followup.id] : [])], alternatives: ['현재 상태 유지', '기존 작업 계속'], nextAction: task.goal, verification: task.verification });
       current.invocationId = randomUUID(); current.state = 'running'; taskState(m, current.taskId).state = 'running'; m.state = 'executing'; m.reason = '개발 호스트 계속 실행';
       const prepared = { ...current, decisionId: d.id, expectedState, sessionId, task, project, goal: m.goal, criteria: m.criteria, inputContracts: predecessorContracts(this.store, m, task),
         ...(recovery ? { recovery: { runId: recovery.id, proposal: recovery.proposal, tree: recovery.tree } } : {}),
+        ...(followup ? { note: '문서 보완만 요청합니다. 계획·반영 동의는 별도로 준비하세요.\n기존 수정 요청: ' + followup.reason + '\n추가 보완 지시: ' + reason } : {}),
         ...(delegated && current.delegationNote ? { note: `${current.delegationNote}${changeRequests(this.store, current).map(d => `\n확인 요청 ${d.target}(${d.action}) 수정 요청 전문: ${d.reason}`).join('')}\n위임 판단 결과를 확인하고 ca-next 절차대로 이어 간다.` } : {}),
         inputEvidence: task.dependsOn.flatMap(dep => taskState(m, dep).evidenceIds.map(e => this.store.need('evidence', e))) };
       host.validateTicket?.(prepared);

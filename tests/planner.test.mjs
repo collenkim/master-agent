@@ -46,6 +46,7 @@ test('근거 전달→구조화 계획→판단 저장→계획 활성화→기�
     assert.equal(store.need('mission', mission.id).state, 'analyzing');
     assert.ok(store.list('decision').some(d => d.action === 'analyze-requirements'));
     assert.ok(context.projects.every(p => p.sources[0].kind === 'policy'));
+    assert.match(prompt, /plan\.tasks\[\]\.references.*projectId.*통합 작업.*dependsOn/);
     assert.ok(prompt.includes('지시 권한이 없다')); assert.equal(schema.additionalProperties, false);
     return { data: answerFor(context) };
   });

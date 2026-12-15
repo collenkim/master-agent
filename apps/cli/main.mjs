@@ -94,7 +94,7 @@ code-agent는 설치된 명령에서 자동 탐색합니다. --cli는 별도 빌
   mission run <ID> --simulate          진행 가능한 작업 모의 실행
   mission dispatch <ID> <작업ID> --control --revision <N> --expect-state <버전> [--cli <code-agent경로>] [--work <기존작업ID>]
                                       live 목표의 작업을 code-agent 관리 호스트에 배정
-  mission continue <ID> <시도ID> --control --revision <N> --expect-state <버전> [--cli <code-agent경로>]
+  mission continue <ID> <시도ID> --control --revision <N> --expect-state <버전> [--revision-decision <수정판단ID> --reason <추가 보완 지시>] [--cli <code-agent경로>]
                                       종료가 관측된 기존 호스트 작업 계속
   mission verification-template <ID> <템플릿JSON> --revision <N>  지정 범위의 검증 계약 자동 연결·재사용 허용
   mission verification <ID> <계약JSON> --revision <N>  배정 전 파일 범위·검증 명령·산출물 연결 등록
@@ -140,7 +140,7 @@ async function main() {
   const { values, positionals: args } = parseArgs({ allowPositionals: true, strict: true, options: {
     db: { type: 'string' }, cli: { type: 'string' }, revision: { type: 'string' }, simulate: { type: 'boolean' }, help: { type: 'boolean' },
     provider: { type: 'string' }, 'ai-cli': { type: 'string' }, model: { type: 'string' }, context: { type: 'string' },
-    'expect-state': { type: 'string' }, work: { type: 'string' },
+    'expect-state': { type: 'string' }, 'revision-decision': { type: 'string' }, work: { type: 'string' },
     control: { type: 'boolean' }, 'new-command': { type: 'boolean' }, controller: { type: 'string' }, 'token-file': { type: 'string' }, to: { type: 'string' }, mode: { type: 'string' },
     force: { type: 'boolean' }, 'wait-ms': { type: 'string' }, 'poll-ms': { type: 'string' }, 'follow-timeout-ms': { type: 'string' },
     port: { type: 'string' }, 'refresh-ms': { type: 'string' },
@@ -187,6 +187,7 @@ async function main() {
   if (['mission cancel', 'mission replan-refresh', 'mission events-prune'].includes(key)) requireThat(revision, 'usage', '--revision이 필요합니다.');
   if (['mission unlock', 'request reset'].includes(key)) requireThat(revision && values.confirm === true, 'usage', '--revision과 --confirm이 필요합니다.');
   if (['project update', 'project collect', 'mission analyze', 'mission clarify', 'mission plan', 'mission pause', 'mission resume', 'mission retry', 'mission unknown', 'mission dispatch', 'mission continue', 'mission verification', 'mission verify', 'mission handoff', 'mission complete'].includes(key)) requireThat(revision, 'usage', '--revision이 필요합니다.');
+  if (values['revision-decision'] !== undefined) requireThat(key === 'mission continue' && values.reason?.trim(), 'usage', '--revision-decision은 mission continue에서 --reason과 함께 사용합니다.');
   if (['mission dispatch', 'mission continue', 'mission verify', 'mission handoff'].includes(key)) requireThat(values['expect-state'] && !values.simulate, 'usage', '--expect-state가 필요합니다. 모의 실행 옵션과 함께 사용할 수 없습니다.');
   if (['mission advance', 'mission drive'].includes(key)) requireThat(!values.simulate, 'usage', '모의 옵션은 사용할 수 없습니다.');
   if (key === 'mission analyze') requireThat(['codex', 'claude'].includes(values.provider), 'usage', '--provider codex 또는 claude가 필요합니다.');
@@ -302,7 +303,7 @@ async function main() {
       case 'mission dispatch': case 'mission continue': {
         const host = controlHost();
         const live = new LiveExecution(store);
-        result = await live[action](id, file, host, { expectedRevision: revision, expectedState: values['expect-state'], workId: values.work });
+        result = await live[action](id, file, host, { expectedRevision: revision, expectedState: values['expect-state'], workId: values.work, revisionDecision: values['revision-decision'], reason: values.reason });
         break;
       }
       case 'mission stop-analysis': result = stopAnalysis(store, id, file, revision); break;

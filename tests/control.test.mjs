@@ -67,6 +67,12 @@ test('판단 근거에 위임 경로와 작업별 기록 허용 여부, 설정 �
   assert.equal(data.workId, attempt.codeAgentWorkId);
   assert.equal(data.recipe.codeAgentRecords, true);
   assert.deepEqual(data.recipe.allowedPaths, ['source.mjs']);
+  const run = f.store.need('verification-run', attempt.verificationRunId);
+  assert.equal(data.masterVerification.runId, run.id);
+  const [{ id, passed, exitCode, outputHash, diagnosticHash }] = run.checks;
+  assert.equal(exitCode, 0);
+  assert.deepEqual(data.masterVerification.checks, [{ id, passed, exitCode, outputHash, diagnosticHash }]);
+  assert.deepEqual(data.masterVerification.artifacts, [{ name: 'result', checkId: id, digest: outputHash }]);
   assert.deepEqual(data.masterVerification.setupFiles, [{ path: '.code-agent/version', unchanged: true }]);
   assert.ok(!data.masterVerification.workRecords.includes('source.mjs'));
 });
@@ -378,4 +384,71 @@ test('업무 질문 판단에는 같은 작업에서 이미 답한 질문과 답
   assert.deepEqual(data(asked('Q1')).answered, []);
   assert.deepEqual(data(asked('Q2')).answered, [{ id: 'Q1', title: '기본값', answer: '예', source: null }]);
   assert.match(asked('Q2'), /사람이 정한 답을 뒤집거나 넓히지 않는다/);
+});
+
+test('위임 계획 보완이 중단되면 명시적 수동 요청만 같은 세션에서 한 번 더 계획을 준비한다', async t => {
+  const f = controlFixture(t);
+  const reason = '분석과 설계의 모순을 바로잡고 재검토하세요.';
+  f.sims.one.stopRevisionOnce = true;
+  f.provider.verdicts.push({ category: 'routine', verdict: 'approve', reason: '요구 확정', evidence: ['task.goal'] },
+    { category: 'ambiguous', verdict: 'request-changes', reason: '빈 자리 확인 방식 수정', evidence: ['plan'] });
+  const attempt = () => attemptOf(f, 'edit-one');
+  await until(f, () => attempt()?.turns.length === 3);
+  const revision = f.store.list('delegation').find(d => d.action === 'plan' && d.state === 'changes-requested');
+  const live = new LiveExecution(f.store);
+  const submit = extra => live.continue(f.mission.id, attempt().id, f.host, {
+    expectedRevision: f.store.need('mission', f.mission.id).revision, expectedState: f.stateOf('one').stateVersion,
+    revisionDecision: revision.id, reason, ...extra,
+  });
+  for (const extra of [{ automatic: true }, { reason: '' }, { revisionDecision: 'wrong' }]) {
+    await assert.rejects(submit(extra), { code: 'invalid-revision-followup' });
+  }
+  await assert.rejects(submit({ revisionDecision: undefined }), { code: 'remote-not-ready' });
+  const hold = { id: 'human-hold', missionId: f.mission.id, attemptId: attempt().id, state: 'open' };
+  f.store.transaction(() => f.store.put('escalation', hold));
+  await assert.rejects(submit(), { code: 'invalid-revision-followup' });
+  f.store.transaction(() => f.store.put('escalation', { ...hold, state: 'resolved' }, f.store.need('escalation', hold.id).revision));
+  const pending = { id: 'other', status: 'pending', action: 'plan' };
+  f.sims.one.consents.push(pending);
+  await assert.rejects(submit(), { code: 'invalid-revision-followup' });
+  f.sims.one.consents.pop();
+  await submit();
+  assert.ok(f.calls.some(c => c.type === 'submit' && c.payload.prompt.includes(reason) && c.payload.prompt.includes('빈 자리 확인 방식 수정')));
+  assert.equal(attempt().state, 'waiting-decision');
+  assert.equal(f.sims.one.consents.filter(c => c.status === 'pending' && c.action === 'plan').length, 1);
+  assert.equal(f.store.list('delegation').filter(d => d.action === 'plan' && d.state === 'applied').length, 0);
+  await assert.rejects(submit(), { code: 'invalid-revision-followup' });
+});
+
+test('위임 반영 보완이 중단되면 같은 세션에서 한 번만 재준비하고 재검증 뒤 새로 판단한다', async t => {
+  const f = controlFixture(t);
+  f.sims.one.stopRevisionOnce = true;
+  const approve = { category: 'routine', verdict: 'approve', reason: '범위 안', evidence: ['task.goal'] };
+  f.provider.verdicts.push(approve, approve,
+    { category: 'ambiguous', verdict: 'request-changes', reason: '검사 근거 보완', evidence: ['masterVerification'] });
+  const attempt = () => attemptOf(f, 'edit-one');
+  await until(f, () => attempt()?.turns.length === 4 && attempt().state === 'verified');
+  const decision = f.store.list('delegation').find(d => d.attemptId === attempt().id && d.action === 'deliver');
+  const prior = attempt().verificationRunId;
+  const submit = revisionDecision => new LiveExecution(f.store).continue(f.mission.id, attempt().id, f.host, {
+    expectedRevision: f.store.need('mission', f.mission.id).revision, expectedState: f.stateOf('one').stateVersion,
+    revisionDecision, reason: '해당 실행 기록을 인용하세요.',
+  });
+  await assert.rejects(submit(), { code: 'invalid-state' });
+  await assert.rejects(submit('wrong'), { code: 'invalid-revision-followup' });
+  const otherSession = f.store.need('mission', f.mission.id);
+  const priorTurn = otherSession.attempts.find(a => a.id === attempt().id).turns.at(-2);
+  const session = priorTurn.result.sessionId;
+  priorTurn.result.sessionId = 'other-session';
+  f.store.transaction(() => f.store.put('mission', otherSession, otherSession.revision));
+  await assert.rejects(submit(decision.id), { code: 'invalid-revision-followup' });
+  priorTurn.result.sessionId = session;
+  f.store.transaction(() => f.store.put('mission', otherSession, f.store.need('mission', f.mission.id).revision));
+  await submit(decision.id);
+  assert.equal(attempt().state, 'waiting-decision');
+  assert.equal(f.sims.one.consents.filter(c => c.status === 'pending' && c.action === 'deliver').length, 1);
+  await assert.rejects(submit(decision.id), { code: 'invalid-revision-followup' });
+  await until(f, () => f.store.list('delegation').some(d => d.attemptId === attempt().id && d.action === 'deliver' && d.state === 'applied'));
+  assert.notEqual(attempt().verificationRunId, prior);
+  assert.equal(f.store.need('delegation', decision.id).state, 'changes-requested');
 });

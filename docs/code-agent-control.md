@@ -169,6 +169,8 @@ drive는 code-agent 통신 계약 호스트에서 판단기(`--provider`)가 있
 - `exports[].documentPath`를 지정한 작업은 구현과 계약 문서를 함께 반영한다. master가 문서·검사·커밋을 대조한 뒤 후속 호스트에 `dependencyContracts`를 전달하고, 호스트는 첫 planning 담당 배정 전에 `code-agent planning contracts <파일>`로 등록한다. code-agent의 검증된 사본이 담당 입력과 입력 해시에 포함된다. 형식·한도·호환 조건은 [검증 계약](live-verification.md)을 따른다.
 - 검증 계약의 `codeAgentRecords: true`는 그 작업의 code-agent 기록(`doc/work/<작업ID>/`, `.code-agent/work/<작업ID>/`, `.code-agent/approvals/<작업ID>/`)을 변경 범위로 허용한다. 제품 파일·다른 작업의 기록은 여기에 들지 않는다.
 - 독립 검증은 code-agent 작업이 반영 단계에 닿은 뒤에만 한다(반영 동의를 아직 준비하지 않았거나, 반영 동의 하나가 응답을 기다리는 자리). code-agent의 check·test가 통과했어도 리뷰·통합 검증이 남아 있으면 같은 세션을 먼저 이어 간다. 반영 동의는 그 검증이 끝난 뒤에만 판단한다.
+- 반영 판단의 `masterVerification`은 현재 목표·시도와 일치하는 독립 검증 기록의 봉인을 검사한다. 실행 ID와 검사별 통과 여부·종료 코드·출력 및 진단 해시, 산출물 이름·검사 ID 또는 경로·해시를 제공한다. 표준 출력과 진단 원문은 제외한다. 이전 문서에 인용한 실행과 커밋 후 실행은 각각 별도 기록이다.
+- 직전 위임 수정 회차가 새 계획·반영 요청을 준비하지 못한 경우 [수동 보완](live-execution.md)의 조건을 확인한다. 이 요청은 승인이나 사람 검토 해제 권한을 주지 않는다.
 - 검증 뒤 code-agent 작업이 반영 단계를 떠나거나(되감기) 반영 확인이 위임 수정 요청을 받으면 그 검증으로 인계하지 않는다. 같은 세션을 이어 가고 반영 단계에서 다시 검증한다 — 인계 증거는 다시 한 검증에 결합한다.
 - 반영 영수증은 사람이 고른 응답(observed) 또는 `master-delegation` 위임 영수증이어야 한다. 대조 조건은 [반영 대조](delivery-reconciliation.md)를 따른다.
 - 반영 뒤 남은 지난 작업의 임대(`other-work`)는 인계를 막지 않는다 — code-agent도 다음 진행 명령에서 넘겨받는 기록이다.

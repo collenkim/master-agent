@@ -16,7 +16,7 @@ master-agent는 live 목표의 준비된 작업을 code-agent 관리 실행으�
 master-agent project observe <프로젝트ID>
 master-agent mission show <목표ID>
 master-agent mission dispatch <목표ID> <계획작업ID> --revision <목표버전> --expect-state <code-agent상태버전> --control
-master-agent mission continue <목표ID> <시도ID> --revision <목표버전> --expect-state <현재code-agent상태버전> --control
+master-agent mission continue <목표ID> <시도ID> --revision <목표버전> --expect-state <현재code-agent상태버전> --control [--revision-decision <수정요청판단ID> --reason <보완지시>]
 master-agent mission drive <목표ID> --control --provider claude
 ```
 
@@ -25,6 +25,8 @@ code-agent CLI는 자동 탐색한다. 별도 설치는 `--cli <code-agent CLI �
 빈 프로젝트에는 `MA-<UUID>` 작업 ID를 발급한다. 기존 작업을 연결할 때는 `--work <code-agent작업ID>`를 지정하고 작업 내용과 계획의 일치를 확인한다. 다른 작업·미완료 접수·열린 동의나 질문·다른 세션 임대가 있으면 새 배정을 거부한다.
 
 같은 목표·프로젝트의 새 작업은 의존 관계와 무관하게 마지막 인계 기준 위에서 시작한다. 커밋 연결 검사와 같은 작업의 기준 재주입 금지는 [작업 연결 계약](code-agent-control.md#같은-목표프로젝트의-작업-연결과-task-브랜치)을 따른다.
+
+위임 판단이 계획 또는 반영 수정을 요청했고 바로 이어진 보완 회차가 새 동의 준비 전에 멈췄다면 `mission continue`에 `--revision-decision`과 `--reason`을 함께 지정할 수 있다. 이전 위임 판단 ID와 추가 지시를 기록하고 같은 작업·세션에서 한 회차만 더 준비한다. 열린 동의나 질문, 미해결 사람 검토가 있으면 사용할 수 없다. 보완 후 새 동의와 반영 전 검증 절차를 거친다. 배정 입력이 2만 자를 넘으면 JSON 들여쓰기를 제거해 다시 길이를 잰다. 여전히 초과하면 계약을 생략하지 않고 `handoff-context-limit`으로 중단한다.
 
 계획 작업이 agent-knowledge 참조를 쓰면 시도를 만들기 전에 code-agent `hello`의 지식 인계 공지를 읽고(enabled면 근거 세대 임대도 연장한다) 공통 계약의 송신 결정으로 인계를 정한다. 참조는 새 실행 접수에만 싣고 계속 실행에는 보내지 않는다. 필수 참조를 보낼 수 없으면 시도를 만들지 않고 그 작업만 막는다. 필수 참조를 보낸 시도는 접수를 확인하지 못했거나 code-agent 진행 게이트가 통과시키지 않으면 `blocked`로 두고 계속 실행·검증·인계를 막는다. 상세는 [agent-knowledge 연결](agent-knowledge.md#배정과-code-agent-인계)을 따른다.
 

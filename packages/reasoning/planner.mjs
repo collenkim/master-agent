@@ -53,7 +53,7 @@ experience는 가설/경험이며 policy를 대체하지 않는다. 근거의 �
 각 프로젝트를 assessments에서 한 번씩 평가하고 selected 여부와 제외 이유를 명시한다.
 requirements는 mission.goal에서 그대로 복사한 sourceQuote와 criterionIds로 추적한다. sourceQuote의 공백·문장부호도 바꾸지 않는다. 완료 조건 설명은 요청 원문 인용이 아니며 원문에 없는 업무 정의는 만들지 않는다.
 선택된 프로젝트의 책임을 분리하고 plan.tasks에 목표·근거·범위·산출물·의존 관계·검증을 명시한다.
-references에는 제공된 sources의 id만 사용한다. 각 작업/평가에는 해당 프로젝트의 실제 sources id가 필요하다.
+references에는 제공된 sources의 id만 사용한다. 각 작업/평가에는 해당 프로젝트의 실제 sources id가 필요하다. plan.tasks[].references의 모든 항목은 그 작업의 projectId에 해당하는 프로젝트에서만 고른다. 통합 작업도 다른 프로젝트의 소스 ID를 섞지 말고 선행 작업 ID를 dependsOn에 연결한다. 스키마의 references는 항상 배열로 반환한다.
 projects.references의 operator:project:…는 운영자가 등록한 프로젝트 정보이며 sources에 없는 값은 references에 넣지 않는다. 프로젝트 담당 범위는 projectId·role·rationale로 설명한다.
 origin이 directory-inventory인 근거는 최상위 폴더 이름 관측이며 파일 내용·구현·정책을 증명하지 않는다. @project-inventory는 실제 파일 경로가 아니다. 신규 구성은 요청 원문으로 계획하고 추가 정보가 필요하면 질문한다.
 currentPlans가 있으면 planAcknowledgements에 모두 넣고 coordination에 충돌/조정 판단을 설명한다.

@@ -104,6 +104,7 @@ export function controlFixture(t, { questions = {}, humanOnly = {}, grants, revi
       prepare(project.id, 'request', sessionId);
       for (const q of questions[project.id] ?? []) s.questions.push({ ...q, answered: false });
     } else if (s.request.status !== 'confirmed') prepare(project.id, 'request', sessionId);
+    else if (s.revise && s.stopRevisionOnce) s.stopRevisionOnce = false;
     else if (s.work?.phase === 'plan') prepare(project.id, 'plan', sessionId);
     else if (s.work?.phase === 'implement') {
       if (kind === 'integration') { mkdirSync(join(project.path, 'doc/work', s.work.id), { recursive: true }); writeFileSync(join(project.path, 'doc/work', s.work.id, 'summary.md'), '통합 확인\n'); }

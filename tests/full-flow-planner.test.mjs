@@ -1,7 +1,7 @@
 import { sealOf } from '../packages/verification/seal.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { deliveryOrder, validateFlowPlan } from '../scripts/full-flow-planner.mjs';
+import { deliveryOrder, flowGoal, validateFlowPlan } from '../scripts/full-flow-planner.mjs';
 
 const approved = [{ id: 'checkout', projectId: 'invoice-app', domain: 'invoice', kind: 'integration', dependsOn: ['discount', 'total'],
   requiredCapabilities: ['code-agent:claude'], allowedChanges: ['src/checkout.js'], exclusions: ['package.json'], criteria: ['checkout'], outputs: ['checkout-check'] }];
@@ -37,4 +37,15 @@ test('반영 전후에 같은 검사를 통과하고 둘 사이에 동의가 있
   rows.approval.recordedAt = at(2);
   rows.after = seal({ ...rows.after, checks: [] });
   assert.throws(order);
+});
+
+test('합계 계획 입력은 등록된 검사·산출물과 반영 전후의 기록 책임을 보존한다', () => {
+  const recipe = { taskId: 'total', checks: [{ id: 'total-independent' }, { id: 'total-project-tests' }],
+    artifacts: [{ name: 'total-check', checkId: 'total-independent' }] };
+  const goal = flowGoal('합계', approved, [{ recipe }]);
+  assert.match(goal, /total 검사 total-independent, total-project-tests .*total-check ← total-independent/);
+  assert.match(goal, /반영 동의 판단 전.*종료 코드.*결과 해시.*커밋 후 동일 검사를 재실행/);
+  assert.match(goal, /외부 검사는 master만 실행/);
+  recipe.checks[0].id = recipe.artifacts[0].checkId = 'other-check';
+  assert.match(flowGoal('합계', approved, [{ recipe }]), /total 검사 other-check, total-project-tests .*total-check ← other-check/);
 });

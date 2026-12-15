@@ -24,9 +24,13 @@ export function validateFlowPlan(tasks, recipes) {
   }
 }
 
-export function flowGoal(goal, recipes) {
+export function flowGoal(goal, recipes, templates) {
   return [goal, '이 분석 단계는 계획 생성까지다. 후속 실행은 등록된 검증 계약과 위임 절차에 따라 구현·검증·로컬 반영까지 진행한다. 각 함수의 실행용 검증 계약은 verificationTemplates에 등록되어 있다. 다음은 시험 운영자가 확정한 인터페이스다. 각 작업에 node --test 및 해당 함수의 독립 검사(node checks/<id>.cjs, 결제는 세 함수 모두)를 사용한다. 업무 분해와 검증 계획을 작성하고 각 작업 goal에 해당 완료 조건의 입력·반환·예외와 경계값을 빠짐없이 포함한다.',
     '작업 ID는 검사 대상 함수명 그대로, 산출물은 각 ID에 -check를 붙인 하나다. requiredCapabilities는 code-agent:claude다. 각 구현은 해당 완료 조건만, 결제 통합은 모든 완료 조건을 담당한다. 구현은 서로 독립적이다.',
+    '각 작업 verification과 개발 계획서(plan.json의 conventions)에 다음 master 확인 항목을 남긴다. 반영 동의 판단 전에 검사별 ID·종료 코드·결과 해시와 산출물 연결을 기록하고 로컬 커밋 후 동일 검사를 재실행하여 커밋과 결과를 대조한다. 외부 검사는 master만 실행하며 제품 테스트로 옮기지 않는다. 실행 전 통과를 기록하지 않는다.',
+    ...templates.map(({ recipe }) => recipe.taskId + ' 검사 ' + recipe.checks.map(c => c.id).join(', ') +
+      ' / 산출물 ' + recipe.artifacts.map(a => a.name + ' ← ' + a.checkId).join(', ')),
+    'total은 함수인 원소도 TypeError로 거부하고 테스트한다. 로컬 반영과 원격 금지는 계획의 확인 항목으로 보존하며 수락 기준은 실행 가능한 테스트로 대조한다.',
     '모든 작업에서 다음 파일은 exclusions에 개별 경로로 넣는다. ' + recipes[0].exclusions.join(', '),
     ...recipes.map(t => t.projectId + ' ' + t.domain + ' ' + t.kind + ' ' + t.id + ' 허용 파일(allowedChanges에 아래 경로만 정확히 사용) ' + t.allowedChanges.join(', ')),
     'invoice-app 검증은 기존 prepare(node scripts/link-price-core.cjs)가 격리 트리의 무시 경로 node_modules/price-core를 같은 시험의 price-core로 연결한다. 두 작업 verification에 이 동작과 원본 변경 금지를 명시한다. 작업 ID와 산출물은 discount/discount-check, total/total-check, checkout/checkout-check다. 제공된 정책 근거를 확인하고 knowledge.items가 전달되는 비교 실행에서는 작업마다 해당 프로젝트 검증 문서의 ref를 knowledgeRefs에 하나 이상 인용한다. 확정 정책으로 승격하지 않고 업무 기준과 대조하는 참고 근거로만 사용한다. 없으면 지식 인용을 만들지 않는다.'].join('\n');

@@ -134,3 +134,14 @@ test('oversized handoff context is rejected before reservation or external submi
   assert.equal(result.mission.progress.tasks[0].status, 'blocked');
   assert.equal(result.mission.progress.tasks[0].reason, 'handoff-context-limit');
 });
+
+test('handoff preserves all structured fields if only formatting exceeds the limit', t => {
+  const f = controlFixture(t);
+  const ticket = { task: { kind: 'integration' }, note: '  두 줄\n보완 지시  ', recipe: { checks: [{ id: 'checkout-independent' }] }, goal: '' };
+  const pretty = hostPrompt(ticket);
+  ticket.goal = 'x'.repeat(20001 - pretty.length);
+  const prompt = f.host.validateTicket(ticket);
+  assert.ok(prompt.length <= 20000);
+  const parse = text => JSON.parse(text.slice(text.indexOf('\n{')));
+  assert.deepEqual(parse(prompt), { ...parse(pretty), goal: ticket.goal });
+});
