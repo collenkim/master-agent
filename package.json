@@ -12,6 +12,8 @@
     "master-agent": "apps/cli/main.mjs"
   },
   "scripts": {
+    "integration": "node scripts/integration.mjs",
+    "test:integration": "node --test scripts/integration.test.mjs",
     "start": "node apps/cli/main.mjs",
     "demo": "node apps/cli/main.mjs demo",
     "test": "node --test --test-concurrency=4 tests/*.test.mjs",

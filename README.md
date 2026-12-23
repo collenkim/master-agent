@@ -49,6 +49,8 @@ master-agent mission list --db .master-agent/demo.db
 
 데모는 세 프로젝트의 고정 계획을 모의 실행해 `simulation-complete`로 끝난다. 실제 프로젝트 개발 완료와 구분한다. 설치·진단·배포 기능의 제공 범위는 [구현 현황](docs/implementation.md)을 따른다.
 
+형제 프로젝트의 설치와 계약은 `npm.cmd run integration -- doctor`로 확인한다. 정책 변경에 영향을 받는 계획·테스트·리뷰와 요청별 실패 원인은 [프로젝트 간 연동 진단](docs/integration.md)에서 안내하는 `trace`로 조회한다. 두 명령 모두 목표 DB를 열지 않는다.
+
 ### 작업과 결정 기록
 
 `master-agent mission list`에서 목표 ID를 찾고 `master-agent mission show <ID>`로 계획·결정·검증 근거·이벤트를 조회한다. 위임 처리와 사람이 검토할 항목은 `master-agent mission escalations <ID>`에서 확인한다. 다른 디렉터리에서 조회할 때는 같은 `--db`를 지정한다.
