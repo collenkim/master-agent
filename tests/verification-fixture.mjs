@@ -34,7 +34,23 @@ export function verificationFixture(t) {
     checks: (task.kind === 'integration' ? projects : projects.filter(p => p.id === task.projectId)).map(p => ({ id: `check-${p.id}`, executable: process.execPath, args: [join(p.path, 'check.mjs')], criterionIds: ['value'], timeoutMs: 5000 })),
     artifacts: [{ name: 'result', checkId: `check-${task.projectId}` }] }));
   for (const recipe of recipes) mission = verifier.configure(mission.id, recipe, mission.revision);
-  const host = { mode: 'live', name: 'code-agent', transport: 'code-agent-master', async inspect(project) { return structuredClone(states[project.id]); },
+  const host = verificationHost(states);
+  const options = p => ({ expectedRevision: store.need('mission', mission.id).revision, expectedState: states[p].stateVersion });
+  const dispatch = async taskId => {
+    const task = tasks.find(t => t.id === taskId);
+    await live.dispatch(mission.id, taskId, host, options(task.projectId));
+    return store.need('mission', mission.id).attempts.at(-1);
+  };
+  const verify = attempt => verifier.verify(mission.id, attempt.id, host, options(attempt.projectId));
+  const release = async attempt => {
+    Object.assign(states[attempt.projectId], { stateVersion: `released-${attempt.id}`, work: null, request: null, resume: { code: 'no-work' } });
+    return verifier.handoff(mission.id, attempt.id, host, options(attempt.projectId));
+  };
+  return { root, store, engine, live, verifier, mission, projects, tasks, recipes, states, host, dispatch, verify, release, options };
+}
+
+export function verificationHost(states) {
+  return { mode: 'live', name: 'code-agent', transport: 'code-agent-master', async inspect(project) { return structuredClone(states[project.id]); },
     client() { return { async result(action) {
       if (action === 'consents') return { consents: [] };
       if (action === 'questions') return { questions: [] };
@@ -48,17 +64,5 @@ export function verificationFixture(t) {
         resume: { code: 'needs-human', next: { action: 'deliver-consent' } }, verification: { bound: { valid: true }, phases: { check: { passed: true }, test: { passed: true } } } });
       return { status: 'returned', sessionId: 'fixture-session', summary: '가짜 호스트 변경; 검증 명령은 실제 실행', permissionDenials: [] };
     } };
-  const options = p => ({ expectedRevision: store.need('mission', mission.id).revision, expectedState: states[p].stateVersion });
-  const dispatch = async taskId => {
-    const task = tasks.find(t => t.id === taskId);
-    await live.dispatch(mission.id, taskId, host, options(task.projectId));
-    return store.need('mission', mission.id).attempts.at(-1);
-  };
-  const verify = attempt => verifier.verify(mission.id, attempt.id, host, options(attempt.projectId));
-  const release = async attempt => {
-    Object.assign(states[attempt.projectId], { stateVersion: `released-${attempt.id}`, work: null, request: null, resume: { code: 'no-work' } });
-    return verifier.handoff(mission.id, attempt.id, host, options(attempt.projectId));
-  };
-  return { root, store, engine, live, verifier, mission, projects, tasks, recipes, states, host, dispatch, verify, release, options };
 }
 
