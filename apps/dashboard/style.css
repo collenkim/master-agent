@@ -70,3 +70,9 @@ dialog{width:min(650px,94vw);max-height:90vh;overflow:auto;background:#171f2c;co
 
 #group-members .member[hidden] { display: none; }
 .audit code { overflow-wrap: anywhere; }
+.project-progress-list { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,235px),1fr)); gap:10px; margin:14px 0; }
+.project-progress { padding:12px 14px; background:#111924; border-left:3px solid #456281; font-size:13px; line-height:1.6; overflow-wrap:anywhere; }
+.project-progress div { color:#bed0e6; }
+.project-progress.attention { border-color:#ebbd71; }
+.project-progress ul { margin:6px 0 0; padding:0; list-style:none; color:#ffe1ac; }
+.project-progress li + li { border-top:1px solid #475064; margin-top:6px; padding-top:6px; }

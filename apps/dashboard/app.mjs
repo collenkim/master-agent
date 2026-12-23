@@ -1,4 +1,4 @@
-import { esc as escape, $, date, labels } from './common.mjs';
+import { esc as escape, $, date, labels, missionSummary } from './common.mjs';
 import { renderInteractions } from './interactions.mjs';
 import { renderHistory, renderStageDetails } from './history.mjs';
 const attention = p => p.attention;
@@ -105,11 +105,12 @@ function render() {
     </details>
   </article>`).join('') || `<div class="empty">${projects.length ? '조건에 맞는 프로젝트가 없습니다.' : '등록된 프로젝트가 없습니다. 프로젝트 수동 등록으로 기존 폴더를 추가하세요.'}</div>`;
   const open = new Set([...document.querySelectorAll('#missions details[open]')].map(e => e.dataset.id));
-  $('missions').innerHTML = missions.map(m => `<details class="mission" data-id="${escape(m.id)}" ${open.has(m.id) ? 'open' : ''}>
-    <summary><span>${escape(m.goal)} <small>${m.mode === 'simulation' ? '모의 실행' : '실제 실행'}</small></span>${badge(m.status)}</summary>
+  $('missions').innerHTML = missions.map(m => ({ m, view: missionSummary(m.tasks, projects) })).map(({ m, view }) => `<details class="mission" data-id="${escape(m.id)}" ${open.has(m.id) ? 'open' : ''}>
+    <summary><span>${escape(m.goal)} <small>${m.mode === 'simulation' ? '모의 실행' : '실제 실행'}${view.summary}</small></span>${badge(m.status)}</summary>
     <p class="muted">${escape(m.id)} · 마지막 진행 ${escape(date(m.lastProgressAt))}</p>
     ${m.error ? `<p class="error">${escape(m.error)}</p>` : ''}
     ${['blocked', 'setup-required'].includes(m.status) ? `<p class="error">${escape(m.reason)}</p>` : ''}
+    ${view.panel}
     <div class="table-wrap"><table><thead><tr><th>작업 / 프로젝트</th><th>상태</th><th>단계 / 실행 호스트</th><th>사유 / 다음 행동</th><th>마지막 진행</th></tr></thead><tbody>${m.tasks.map(t => `<tr><td>${escape(t.taskId)}<small>${escape(t.projectId)}</small></td><td>${badge(t.status)}</td><td>${escape(t.phase ?? '—')}<small>${escape(t.executionHost ?? '호스트 확인 전')}</small></td><td>${escape(t.reason)}<small>${escape(t.nextAction)}</small>${[['복구 답변',t.recoveryAnswer],['독립 검증',t.verificationState],['로컬 반영 검증',t.deliveryState],['계획 교차 검토',t.planReview],['개발 교차 리뷰',developmentReviewLabel(t)]].filter(([,state])=>state).map(([label,state])=>`<small>${label} · ${escape(state)}</small>`).join('')}${t.knowledge ? `<small>${escape(knowledgeLabel(t.knowledge))}</small>` : ''}${t.guidance ? `<small class="error">${escape(t.guidance)}</small>` : ''}</td><td>${escape(date(t.lastProgressAt))}</td></tr>`).join('')}</tbody></table></div>
     ${decisionPanel(m)}
     <h3>최근 이벤트</h3><ol class="events">${m.events.map(e => `<li><time>${escape(date(e.at))}</time> ${escape(e.type)} ${escape(e.taskId)}</li>`).join('') || '<li>기록 없음</li>'}</ol>

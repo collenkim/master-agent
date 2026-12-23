@@ -1,4 +1,56 @@
 export const $ = id => document.getElementById(id);
+
+const causes = new Map([
+  ['recovery-answer-unconfirmed', '복구 답변의 적용 여부가 불명확합니다. 재전송 전에 시도·답변·검토 기록을 대조하세요.'],
+  ['verification-failed', '독립 검증에 실패했습니다. 검사 결과와 수정 대상을 확인하세요.'],
+  ['verification-recipe-required', '검증 항목이 없습니다. 검증 설정을 확인하세요.'],
+  ['project-lock-missing', '실행 잠금을 찾지 못했습니다. 기존 실행 상태를 확인하세요.'],
+  ['delegation-failed', '승인 처리가 중단됐습니다. 거절 사유와 처리 기록을 확인하세요.'],
+  ['project-knowledge-changed', '프로젝트 근거가 바뀌었습니다. 원본과 계획을 다시 대조하세요.'],
+  ['recovery-held', '복구가 보류됐습니다. 검토 기록을 확인하세요.'],
+]);
+
+function actionFor(task) {
+  if (task.status === 'human-input') return '공통 요청함에서 질문과 응답 대상을 확인하세요.';
+  if (task.status === 'blocked') {
+    const details = String(task.reason ?? '').split(',').map(code => {
+      if (code.startsWith('dependency:')) return '선행 작업 ' + code.slice(11) + '의 완료를 기다립니다.';
+      if (code.startsWith('project-busy:')) return '프로젝트 ' + code.slice(13) + '에서 다른 작업이 진행 중입니다.';
+      return causes.get(code);
+    }).filter(Boolean);
+    return details.join(' ') || task.guidance || '아래 작업별 사유와 최근 기록을 확인하세요.';
+  }
+  return null;
+}
+
+export function missionSummary(tasks, projects) {
+  const groups = new Map();
+  const names = new Map(projects.map(p => [p.id, p.name]));
+  let attention = 0;
+  for (const task of tasks) {
+    if (!groups.has(task.projectId)) groups.set(task.projectId, { done: 0, total: 0, actions: [], other: new Map() });
+    const group = groups.get(task.projectId);
+    group.total++;
+    const action = actionFor(task);
+    if (action) {
+      group.actions.push({ task, action });
+      attention++;
+    } else if (task.status === 'completed') group.done++;
+    else group.other.set(task.status, (group.other.get(task.status) ?? 0) + 1);
+  }
+  if (!groups.size) return { summary: '', panel: '' };
+  const cards = [...groups].sort((a, b) => b[1].actions.length - a[1].actions.length).map(([id, group]) => {
+    const pending = [...group.other].map(([key, count]) => esc(labels[key] ?? key) + ' ' + count).join(' · ');
+    const actions = group.actions.map(({ task, action }) =>
+      `<li><b>${esc(task.taskId)}</b> · ${esc(labels[task.status])}<br>${esc(action)}</li>`).join('');
+    return `<article class="project-progress${actions ? ' attention' : ''}">
+      <strong>${esc(names.get(id) ?? id)}</strong>${names.get(id) && names.get(id) !== id ? ` · ${esc(id)}` : ''}
+      <div>완료 ${group.done} / ${group.total}${pending ? ' · ' + pending : ''}</div>
+      ${actions ? '<ul>' + actions + '</ul>' : ''}</article>`;
+  });
+  return { summary: ` · 프로젝트 ${groups.size}개${attention ? ' · 확인할 작업 ' + attention + '건' : ''}`,
+    panel: `<section class="project-progress-list" aria-label="프로젝트별 진행과 조치">${cards.join('')}</section>` };
+}
 export const esc = value => String(value ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 export const date = value => value ? new Date(value).toLocaleString('ko-KR') : '기록 없음';
 
