@@ -7,6 +7,31 @@ import { hostPrompt, inspectState } from './host-context.mjs';
 import { DomainError, hash, now, requireThat, string } from '../domain/contracts.mjs';
 import { gateVerification, receiptOf, sameStoredRefs } from '../knowledge/handoff.mjs';
 
+const reviewReasons = {
+  stopped: ['cross-stop', 'cross-unavailable', 'cross-timeout'],
+  interrupted: ['interrupted'],
+  failed: ['cross-config-error', 'cross-result-invalid', 'host-sandbox-denied', 'cross-timeout', 'cross-unavailable'],
+};
+
+// 호스트 응답에서 현재 배정에 해당하는 정해진 필드만 보존한다.
+function developmentReview(record, run) {
+  const review = run.developmentReview, links = run.links;
+  if (!record || review?.version !== 1 || run.runId !== record.id || !links ||
+      !record.codeAgentWorkId || record.codeAgentWorkId !== review.workId ||
+      (run.workId != null && run.workId !== review.workId) ||
+      !['missionId', 'taskId', 'attemptId', 'invocationId'].every(key => record[key] && record[key] === links[key]) ||
+      !Number.isSafeInteger(record.planVersion) || String(record.planVersion) !== links.planVersion ||
+      ![review.round, review.attempt].every(n => Number.isSafeInteger(n) && n > 0) ||
+      !['claude', 'codex'].includes(review.host)) return null;
+  const { round, attempt, host, state, reason } = review;
+  if (['running', 'passed', 'findings'].includes(state)) {
+    if (reason != null || (state === 'running' && !['accepted', 'starting', 'running', 'stopping'].includes(run.state))) return null;
+    return { round, attempt, host, state };
+  }
+  if (typeof state !== 'string' || !Object.hasOwn(reviewReasons, state) || !reviewReasons[state].includes(reason)) return null;
+  return { round, attempt, host, state, reason };
+}
+
 /** master 기록에 남길 code-agent 이벤트 — 진척·질문·동의·검증·실행·연결. 나머지는 커서만 넘긴다 */
 const RECORDED = new Set(['run.accepted', 'run.started', 'run.stop-requested', 'run.finished', 'run.abandoned', 'run.orphaned', 'run.unknown',
   'master.disconnected', 'master.reconnected', 'phase.changed', 'attempt.changed', 'resume.changed', 'question.opened', 'consent.opened', 'consent.closed',
@@ -190,7 +215,7 @@ export class ControlHost {
     const client = this.client(project);
     await this.pump(project, client, ticket.missionId);
     const view = await client.result('result', { payload: { runId } });
-    this.updateRun(runId, view.run);
+    this.updateRun(runId, view.run, true);
     if (view.final) {
       await this.pump(project, client, ticket.missionId);
       await this.checkKnowledge(project, client, runId, ticket);
@@ -206,6 +231,7 @@ export class ControlHost {
       // 접수 영수증: 수신자가 돌려준 참조 수와 보낸 수를 대조한다. 접수는 저장일 뿐 근거 검증이 아니다
       const knowledge = handoff ? previous?.knowledge ?? { version: handoff.version, hash: handoff.hash, sent: handoff.sent, sentRequired: handoff.sentRequired, ...(sentAt ? { sentAt } : {}), ...receiptOf(handoff, accepted) } : undefined;
       this.store.put('control-run', { id: accepted.runId, projectId: ticket.projectId ?? ticket.project.id, missionId: ticket.missionId, attemptId: ticket.id,
+        taskId: ticket.taskId, planVersion: ticket.planVersion, codeAgentWorkId: ticket.codeAgentWorkId,
         invocationId: ticket.invocationId, commandId, sessionId: accepted.sessionId, mode: accepted.mode, state: accepted.state, acceptedAt: previous?.acceptedAt ?? now(), updatedAt: now(),
         ...(knowledge ? { knowledge } : {}) }, previous?.revision ?? 0);
       if (!previous) this.store.event(ticket.missionId, 'control-run-accepted', { runId: accepted.runId, attemptId: ticket.id, invocationId: ticket.invocationId, sessionId: accepted.sessionId });
@@ -251,21 +277,30 @@ export class ControlHost {
     for (;;) {
       await this.pump(project, client, ticket?.missionId);
       const view = await client.result('result', { payload: { runId } });
-      this.updateRun(runId, view.run);
+      this.updateRun(runId, view.run, true);
       // 끝 상태는 실행 기록에 먼저 남고 run.finished 이벤트가 뒤따른다 — 끝을 본 뒤 한 번 더 받아 마지막 이벤트까지 남긴다
       if (view.final) { await this.pump(project, client, ticket?.missionId); await this.checkKnowledge(project, client, runId, ticket); return this.outcome(view, runId); }
       requireThat(Date.now() - started < this.followTimeoutMs, 'control-follow-timeout', '실행이 끝나기를 기다리는 시간이 지났습니다 — 실행은 code-agent 에서 계속될 수 있습니다. mission reattach 로 다시 붙습니다.');
       await this.sleep(this.pollMs);
     }
   }
-  updateRun(runId, run) {
+  updateRun(runId, run, observedResult = false) {
     if (!run) return;
     this.store.transaction(() => {
       const record = this.store.get('control-run', runId);
+      if (!record || (run.runId && run.runId !== runId)) return;
+      const active = ['accepted', 'starting', 'running', 'stopping', 'orphaned'];
+      if (observedResult && record.state && !active.includes(record.state) && active.includes(run.state)) return;
+      const review = observedResult ? developmentReview(record, run) : null;
+      const prior = record.developmentReview;
+      if (prior && review && (review.round < prior.round ||
+        (review.round === prior.round && (review.attempt < prior.attempt ||
+          (review.attempt === prior.attempt && prior.state !== 'running' && review.state === 'running'))))) return;
       const metadata = { state: run.state, outcome: run.outcome ?? null, sessionId: run.sessionId ?? record?.sessionId,
+        ...(observedResult ? { developmentReview: review } : {}),
         hostKind: run.hostKind ?? record?.hostKind ?? null, sessionConfirmed: run.sessionConfirmed ?? record?.sessionConfirmed ?? null,
         sessionAlias: run.sessionAlias ?? record?.sessionAlias ?? null };
-      if (!record || Object.entries(metadata).every(([key, value]) => hash(record[key] ?? null) === hash(value ?? null))) return;
+      if (Object.entries(metadata).every(([key, value]) => hash(record[key] ?? null) === hash(value ?? null))) return;
       this.store.put('control-run', { ...record, ...metadata, updatedAt: now() }, record.revision);
     });
   }

@@ -42,7 +42,10 @@ export function missionProgress(store, mission, tasks, events) {
     const openConsents = remote?.openConsents ?? remote?.consents?.open?.length ?? 0;
     const deliveryConsentsOnly = remote?.deliveryConsentsOnly ?? Boolean(openConsents && remote.consents.open.every(c => c.action === 'deliver'));
     const unansweredQuestions = remote?.unansweredQuestions ?? remote?.questions?.unanswered?.length ?? 0;
-    const run = runs.find(r => r.invocationId === attempt?.invocationId);
+    const run = attempt?.invocationId && runs.find(r => r.invocationId === attempt.invocationId && r.attemptId === attempt.id);
+    const review = run && run.projectId === task.projectId && run.taskId === task.id &&
+      run.planVersion === attempt.planVersion && run.planVersion === mission.plans.at(-1)?.version &&
+      run.codeAgentWorkId === attempt.codeAgentWorkId && run.developmentReview;
     const activity = attempt && store.get('delegation-activity', attempt.id);
     const observed = store.get('workflow-observation', `${mission.id}:${task.id}`);
     const fault = observed?.code && observed.planVersion === mission.plans.at(-1)?.version && observed.taskState === task.state &&
@@ -94,7 +97,8 @@ export function missionProgress(store, mission, tasks, events) {
       ...(verification ? { verificationState: verification.state } : {}),
       ...(delivery ? { deliveryState: delivery.state } : {}),
       ...(planReview ? { planReview: planReview.verdict } : {}),
-      ...(request?.execution?.mode === 'both' ? { developmentReview: 'unreported' } : {}),
+      ...(review ? { developmentReview: review.state, developmentReviewEvidence: review }
+        : request?.execution?.mode === 'both' ? { developmentReview: 'unreported' } : {}),
       ...(unconfirmed ? { guidance: `${request.error.message} 시도 ${attempt.id} · 답변 ${answer.commandId} · 검토 ${answer.reviewRunId ?? '연결 미확인'}` } : {}),
       ...(attempt?.knowledgeHandoff ? { knowledge: knowledgeOf(attempt.knowledgeHandoff) } : {}), ...(KNOWLEDGE_GUIDANCE[reason] ? { guidance: KNOWLEDGE_GUIDANCE[reason] } : {}) };
   });
