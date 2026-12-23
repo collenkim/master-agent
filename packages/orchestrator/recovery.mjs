@@ -22,7 +22,7 @@ export class Recovery {
       changesBetween(attempt.baseline, current).every(p => allowedChange(attempt.recipe, attempt.codeAgentWorkId, p)) && checkpointsCurrent(m, project.id),
     'stale-context', '복구 근거·HEAD·변경 범위·선행 산출물이 변경됐습니다.');
   }
-  async recover(id, attemptId, host, provider, { expectedRevision, expectedState, context: supplemental = '' } = {}) {
+  async recover(id, attemptId, host, provider, { expectedRevision, expectedState, context: supplemental = '', answerCommandId } = {}) {
     const runId = randomUUID();
     try {
       return await phaseGraph(this.store, 'recovery', runId, [
@@ -63,7 +63,15 @@ export class Recovery {
                 const current = this.engine.checked(id, expectedRevision), a = current.attempts.find(a => a.id === attemptId);
                 const d = this.engine.decision(current, 'analyze-recovery', { reason: '실제 실패 증거와 기존 변경 범위로 복구 원인·대안·실행 계획을 분석합니다.',
                   evidence: [failure.id], alternatives: ['범위 내 수정', '재검증', '재계획', '추가 근거 수집', '중대한 사람 결정'], nextAction: 'analyze-recovery', verification: task.verification, inputHash: hash(context) });
+                if (answerCommandId) {
+                  const item = current.recoveryAnswers?.find(answer => answer.commandId === answerCommandId);
+                  requireThat(item?.state === 'inspecting' && item.attemptId === attemptId && item.runId === a.recoveryRunId &&
+                    item.verificationRunId === failure.id && item.answer === supplemental, 'stale-question', '복구 답변의 연결이 바뀌었습니다.');
+                  item.reviewRunId = runId;
+                  item.state = 'reviewing';
+                }
                 this.store.put('recovery-run', { id: runId, missionId: id, attemptId, sourceVerificationRunId: failure.id, contextHash: hash(context),
+                  ...(answerCommandId ? { answerCommandId } : {}),
                   supplemental, provider: provider.name ?? 'custom', state: 'analyzing', passes: [], decisionId: d.id, startedAt: now() });
                 a.recoveryBusy = runId;
                 return this.engine.save(current, 'recovery-started', { runId, decisionId: d.id });

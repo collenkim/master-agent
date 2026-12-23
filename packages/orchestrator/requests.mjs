@@ -15,7 +15,7 @@ import { Recovery } from './recovery.mjs';
 import { VerificationTemplates } from '../verification/templates.mjs';
 import { findCodeAgent } from '../code-agent-adapter/discovery.mjs';
 import { prepareRequest, preparationCodes } from './preparation.mjs';
-import { DomainError, requireThat, string, now } from '../domain/contracts.mjs';
+import { DomainError, requireThat, string, strings, now } from '../domain/contracts.mjs';
 import { leaseActive, localProcessAlive, HEARTBEAT_MS } from './lease.mjs';
 
 const requestLeased = record => ['running', 'launching'].includes(record.state) || record.state === 'queued' && Boolean(record.pid);
@@ -119,11 +119,12 @@ export async function runRequest(store, id, { cliPath, host, provider, workflow,
     } catch (error) { heartbeatError = error; }
   }, HEARTBEAT_MS);
   timer.unref();
-  const finish = patch => store.transaction(() => {
+  const finish = (patch, beforeSave) => store.transaction(() => {
     const current = store.need('target-request', id);
     requireThat(current.owner === owner, 'request-busy', '요청 실행 소유자가 변경되었습니다.');
     if (current.state === 'cancelled') return current;
     requireThat(!heartbeatError, 'request-busy', '요청 실행 임대 갱신에 실패했습니다.');
+    beforeSave?.();
     return store.put('target-request', { ...current, ...patch, heartbeatAt: now(), updatedAt: now() }, current.revision);
   });
   const recordPreparation = preparation => {
@@ -139,8 +140,11 @@ export async function runRequest(store, id, { cliPath, host, provider, workflow,
   };
   try {
     if (!record.templatesRegistered) {
-      for (const template of record.templates) new VerificationTemplates(store).register(id, template, store.need('mission', id).revision);
-      finish({ templatesRegistered: true });
+      finish({ templatesRegistered: true }, () => {
+        strings(record.templates.map(template => template?.id), 'template.id');
+        const templates = new VerificationTemplates(store);
+        for (const template of record.templates) templates.register(id, template, store.need('mission', id).revision, { requestBatch: true });
+      });
     }
     const executionHost = host ?? new ControlHost(store, { cliPath: findCodeAgent(cliPath) });
     if (!host) {
@@ -150,19 +154,43 @@ export async function runRequest(store, id, { cliPath, host, provider, workflow,
     }
     const reasoning = provider ?? reasoningFor(record);
     for (const answer of store.need('mission', id).recoveryAnswers ?? []) {
-      if (answer.state !== 'queued') continue;
+      if (answer.state === 'reviewed') continue;
+      requireThat(['queued', 'inspecting', 'reviewing', 'failed'].includes(answer.state), 'invalid-state', '알 수 없는 복구 답변 상태입니다.');
       const engine = new Engine(store);
+      if (['reviewing', 'failed'].includes(answer.state)) {
+        const run = answer.reviewRunId && store.get('recovery-run', answer.reviewRunId);
+        const matches = run && run.missionId === id && run.attemptId === answer.attemptId &&
+          run.answerCommandId === answer.commandId && run.sourceVerificationRunId === answer.verificationRunId;
+        if (matches && ['returned', 'held'].includes(run.state)) {
+          store.transaction(() => {
+            const current = store.need('mission', id);
+            const item = current.recoveryAnswers.find(r => r.commandId === answer.commandId);
+            requireThat(item?.reviewRunId === run.id, 'stale-question', '복구 답변의 실행 기록이 변경되었습니다.');
+            item.state = 'reviewed';
+            engine.save(current, 'recovery-answer-reconciled', { commandId: item.commandId, runId: run.id });
+          });
+          continue;
+        }
+        if (!matches || run.executedAt || !['interrupted', 'blocked'].includes(run.state)) {
+          return finish({ state: 'waiting', blockers: ['recovery-answer-unconfirmed'], error: {
+            code: 'recovery-answer-unconfirmed', message: '복구 답변의 적용 여부를 확인할 수 없습니다. mission show에서 시도와 복구 이력을 대조하세요.',
+            commandId: answer.commandId, runId: answer.reviewRunId ?? answer.runId } });
+        }
+      }
       store.transaction(() => {
         const m = store.need('mission', id), a = m.attempts.find(a => a.id === answer.attemptId);
         requireThat(a?.recoveryRunId === answer.runId && a.verificationRunId === answer.verificationRunId && !a.recoveryBusy, 'stale-question', '복구 답변의 대상이 변경되었습니다.');
-        m.recoveryAnswers.find(r => r.commandId === answer.commandId).state = 'reviewing';
+        const item = m.recoveryAnswers.find(r => r.commandId === answer.commandId);
+        item.state = 'inspecting';
+        delete item.error;
+        delete item.reviewRunId;
         engine.save(m, 'recovery-answer-reviewing', { commandId: answer.commandId });
       });
       try {
         const m = store.need('mission', id), a = m.attempts.find(a => a.id === answer.attemptId);
         const project = store.need('project', a.projectId);
         const remote = await executionHost.inspect(project, undefined, a.turns.at(-1)?.result?.sessionId);
-        await new Recovery(store).recover(id, a.id, executionHost, reasoning, { expectedRevision: m.revision, expectedState: remote.stateVersion, context: answer.answer });
+        await new Recovery(store).recover(id, a.id, executionHost, reasoning, { expectedRevision: m.revision, expectedState: remote.stateVersion, context: answer.answer, answerCommandId: answer.commandId });
         store.transaction(() => {
           const current = store.need('mission', id);
           current.recoveryAnswers.find(r => r.commandId === answer.commandId).state = 'reviewed';
@@ -171,7 +199,7 @@ export async function runRequest(store, id, { cliPath, host, provider, workflow,
       } catch (error) {
         store.transaction(() => {
           const current = store.need('mission', id), item = current.recoveryAnswers.find(r => r.commandId === answer.commandId);
-          item.state = 'failed'; item.error = error.code ?? 'recovery-error';
+          item.state = item.reviewRunId ? 'failed' : 'queued'; item.error = error.code ?? 'recovery-error';
           engine.save(current, 'recovery-answer-failed', { commandId: answer.commandId });
         });
         throw error;

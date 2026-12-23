@@ -263,6 +263,16 @@ test('recovery answer reuses the original attempt/session and rechecks actual fa
   const m = f.store.need('mission', f.mission.id);
   assert.equal(executions, 1); assert.equal(m.attempts.length, 1); assert.equal(m.attempts[0].id, attempt.id);
   assert.equal(m.recoveryAnswers[0].state, 'reviewed');
+  const review = f.store.need('recovery-run', m.recoveryAnswers[0].reviewRunId);
+  assert.equal(review.answerCommandId, body.commandId);
+  const progress = f.engine.describe(m.id).progress.tasks.find(t => t.attemptId === attempt.id);
+  assert.equal(progress.recoveryAnswer, 'reviewed');
+  assert.equal(progress.verificationState, 'verification-failed');
+  const target = f.store.need('target-request', m.id);
+  f.store.put('target-request', { ...target, execution: { mode: 'both', main: 'claude' } }, target.revision);
+  const dual = f.engine.describe(m.id).progress.tasks.find(t => t.attemptId === attempt.id);
+  assert.equal(dual.developmentReview, 'unreported');
+  assert.equal(dual.planReview, undefined);
   assert.equal((await f.verify(attempt)).attempts[0].state, 'verified');
 });
 

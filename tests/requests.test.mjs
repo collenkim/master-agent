@@ -12,6 +12,46 @@ import { startDashboard } from '../packages/dashboard/server.mjs';
 import { answerFor, planningSetup } from './planning-fixture.mjs';
 import { hostPrompt } from '../packages/runner/host-context.mjs';
 
+test('검증 템플릿 묶음의 실패와 중복 ID는 등록 흔적을 남기지 않는다', async t => {
+  const { store, fixture } = setup(t, { plan: false });
+  const p = fixture.projects[0];
+  const good = { id: 'first', domain: p.domains[0], projectId: p.id, kinds: ['implementation'], criteria: ['request'], outputs: ['result'],
+    recipe: { schemaVersion: 1, allowedPaths: ['src/a.js'], checks: [{ id: 'run', executable: process.execPath, args: ['--version'], criterionIds: ['request'], timeoutMs: 1000 }],
+      artifacts: [{ name: 'result', checkId: 'run' }] } };
+  const options = { host: {}, provider: {}, workflow: { async run() { return { blockers: [] }; } } };
+  for (const templates of [[good, { ...good, id: 'second', domain: 'unknown-domain' }], [good, good], [good]]) {
+    const { request } = acceptRequest(store, { targetType: 'project', targetId: p.id, goal: '등록 확인', templates });
+    for (let n = 0; n < 2; n++) {
+      const result = await runRequest(store, request.id, options);
+      const valid = templates.length === 1;
+      assert.equal(result.templatesRegistered, valid);
+      assert.equal(result.state, valid ? 'waiting' : 'failed');
+      assert.deepEqual(Object.keys(store.need('mission', request.id).verificationTemplates ?? {}), valid ? ['first'] : []);
+      assert.equal(store.events(request.id).filter(e => e.type === 'verification-template-registered').length, valid ? 1 : 0);
+      if (!n) continueRequest(store, request.id, result.revision);
+    }
+  }
+});
+
+test('처리 중인 복구 답변은 연결된 결과가 확인될 때만 일반 진행을 재개한다', async t => {
+  const { store, fixture } = setup(t, { plan: false });
+  const { request } = acceptRequest(store, { targetType: 'project', targetId: fixture.projects[0].id, goal: '복구 확인' });
+  const m = store.need('mission', request.id);
+  m.recoveryAnswers = [{ commandId: 'answer', state: 'reviewing', reviewRunId: 'review', runId: 'original', attemptId: 'a', verificationRunId: 'v' }];
+  store.put('mission', m, m.revision);
+  const run = store.put('recovery-run', { id: 'review', missionId: m.id, attemptId: 'a', answerCommandId: 'answer', sourceVerificationRunId: 'v', state: 'executing' });
+  let calls = 0;
+  const options = { host: {}, provider: {}, workflow: { async run() { calls++; return { blockers: [] }; } } };
+  const held = await runRequest(store, m.id, options);
+  assert.deepEqual(held.blockers, ['recovery-answer-unconfirmed']);
+  assert.equal(calls, 0);
+  store.put('recovery-run', { ...run, state: 'returned' }, run.revision);
+  continueRequest(store, m.id, held.revision);
+  await runRequest(store, m.id, options);
+  assert.equal(calls, 1);
+  assert.equal(store.need('mission', m.id).recoveryAnswers[0].state, 'reviewed');
+});
+
 test('M1: request reset은 확인·버전·로컬 생존을 검사하고 같은 요청을 대기로 돌린다', t => {
   const f = setup(t), id = acceptRequest(f.store, { targetType: 'project', targetId: f.fixture.projects[0].id, goal: '복구할 요청' }).request.id;
   let r = f.store.need('target-request', id);

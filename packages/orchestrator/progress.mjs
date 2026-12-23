@@ -30,9 +30,15 @@ export function missionProgress(store, mission, tasks, events) {
   const escalations = store.list('escalation', { missionId: mission.id }).filter(e => e.state === 'open');
   const delegations = store.list('delegation', { missionId: mission.id });
   const runs = store.list('control-run', { missionId: mission.id });
+  const request = store.get('target-request', mission.id);
+  const planReview = mission.analysisRunId && store.get('analysis-run', mission.analysisRunId)?.passes?.at(-1)?.review;
   const details = tasks.map(task => {
     const attempt = mission.attempts.find(a => a.id === task.attemptIds.at(-1));
     const turn = attempt?.turns?.at(-1), remote = turn?.state;
+    const answer = attempt && mission.recoveryAnswers?.findLast(item => item.attemptId === attempt.id);
+    const unconfirmed = answer && request?.error?.code === 'recovery-answer-unconfirmed' && request.error.commandId === answer.commandId;
+    const verification = attempt?.verificationRunId && store.get('verification-run', attempt.verificationRunId);
+    const delivery = attempt?.deliveryRunId && store.get('delivery-run', attempt.deliveryRunId);
     const openConsents = remote?.openConsents ?? remote?.consents?.open?.length ?? 0;
     const deliveryConsentsOnly = remote?.deliveryConsentsOnly ?? Boolean(openConsents && remote.consents.open.every(c => c.action === 'deliver'));
     const unansweredQuestions = remote?.unansweredQuestions ?? remote?.questions?.unanswered?.length ?? 0;
@@ -46,6 +52,7 @@ export function missionProgress(store, mission, tasks, events) {
     let status = task.state, reason = task.state;
     if (task.state === 'succeeded') status = 'completed';
     else if (mission.state === 'paused') status = 'paused';
+    else if (unconfirmed) { status = 'blocked'; reason = 'recovery-answer-unconfirmed'; }
     else if (task.state === 'running') {
       const owns = mission.mode !== 'live' || store.lock(task.projectId)?.attempt_id === attempt?.id;
       status = owns ? 'running' : 'blocked'; reason = owns ? run?.state ?? 'submitting' : 'project-lock-missing';
@@ -82,10 +89,15 @@ export function missionProgress(store, mission, tasks, events) {
     const lastProgressAt = [attempt?.startedAt, turn?.at, run?.updatedAt, activity?.at, fault?.at, ...related.map(e => e.at), ...control.map(e => e.at)].filter(Boolean).sort().at(-1) ?? mission.createdAt;
     return { taskId: task.id, projectId: task.projectId, attemptId: attempt?.id ?? null, state: task.state, status, reason,
       phase, executionHost: run?.hostKind ?? attempt?.executionHost ?? null, runId: run?.id ?? null, lastProgressAt,
-      nextAction: actions[status] ?? 'review-blockers', escalations: human.map(e => e.id),
+      nextAction: unconfirmed ? 'reconcile-recovery' : actions[status] ?? 'review-blockers', escalations: human.map(e => e.id),
+      ...(answer ? { recoveryAnswer: answer.state } : {}),
+      ...(verification ? { verificationState: verification.state } : {}),
+      ...(delivery ? { deliveryState: delivery.state } : {}),
+      ...(planReview ? { planReview: planReview.verdict } : {}),
+      ...(request?.execution?.mode === 'both' ? { developmentReview: 'unreported' } : {}),
+      ...(unconfirmed ? { guidance: `${request.error.message} 시도 ${attempt.id} · 답변 ${answer.commandId} · 검토 ${answer.reviewRunId ?? '연결 미확인'}` } : {}),
       ...(attempt?.knowledgeHandoff ? { knowledge: knowledgeOf(attempt.knowledgeHandoff) } : {}), ...(KNOWLEDGE_GUIDANCE[reason] ? { guidance: KNOWLEDGE_GUIDANCE[reason] } : {}) };
   });
-  const request = store.get('target-request', mission.id);
   const status = ['succeeded', 'simulation-complete'].includes(mission.state) ? 'completed' : mission.state === 'cancelled' ? 'cancelled' :
     mission.state === 'paused' ? 'paused' : request?.state === 'failed' ? 'blocked' : request?.state === 'waiting' && request.preparation?.state === 'waiting' ? 'setup-required' : mission.planningHold ? mission.state === 'waiting-decision' ? 'human-input' : 'blocked' :
       mission.state === 'analyzing' ? 'analyzing' : !tasks.length ? 'planning' :

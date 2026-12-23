@@ -5,8 +5,8 @@ import { hash, requireThat, string, strings } from '../domain/contracts.mjs';
 /** 재사용 권한을 명시한 검증 계약만 새 작업에 연결한다. 모델이 실행 명령을 만들지 않는다. */
 export class VerificationTemplates {
   constructor(store) { this.store = store; this.engine = new Engine(store); }
-  register(id, template, revision) {
-    return this.store.transaction(() => {
+  register(id, template, revision, { requestBatch = false } = {}) {
+    const apply = () => {
       const m = this.engine.checked(id, revision);
       requireThat(m.mode === 'live' && !['succeeded', 'cancelled', 'analyzing'].includes(m.state), 'invalid-state', 'live 목표의 분석 외 단계에서 등록하세요.');
       string(template.id, 'template.id'); string(template.domain, 'template.domain'); strings(template.kinds, 'template.kinds', true);
@@ -17,12 +17,20 @@ export class VerificationTemplates {
       requireThat(template.criteria.every(c => m.criteria.some(item => item.id === c)), 'invalid-template', '목표의 완료 조건만 등록할 수 있습니다.');
       const recipe = { ...template.recipe, taskId: template.id };
       validateRecipe(recipe, { id: template.id, criteria: template.criteria, outputs: template.outputs });
+      const normalized = { ...structuredClone(template), recipe, projectPath: project.path,
+        criteriaHash: hash(m.criteria.filter(c => template.criteria.includes(c.id))) };
+      if (requestBatch && Object.hasOwn(m.verificationTemplates ?? {}, template.id)) {
+        const existing = { ...m.verificationTemplates[template.id] };
+        delete existing.decisionId;
+        requireThat(hash(existing) === hash(normalized), 'template-conflict', '같은 ID에 다른 검증 템플릿이 이미 등록되어 있습니다.');
+        return m;
+      }
       const d = this.engine.decision(m, 'register-verification-template', { actor: 'operator', reason: '지정 프로젝트·도메인·종류·완료 조건·파일 범위에서 검증 계약 재사용을 허용합니다.',
         evidence: [`project:${project.id}@${project.revision}`], alternatives: ['작업별 등록', '범위 내 계약 자동 연결'], nextAction: 'bind-verification-template', verification: '기존 명령·조건·산출물 연결 유지', inputHash: hash(template) });
-      m.verificationTemplates ??= {};
-      m.verificationTemplates[template.id] = { ...structuredClone(template), recipe, projectPath: project.path, criteriaHash: hash(m.criteria.filter(c => template.criteria.includes(c.id))), decisionId: d.id };
+      m.verificationTemplates = { ...m.verificationTemplates, [template.id]: { ...normalized, decisionId: d.id } };
       return this.engine.save(m, 'verification-template-registered', { templateId: template.id, decisionId: d.id });
-    });
+    };
+    return requestBatch ? apply() : this.store.transaction(apply);
   }
   candidates(m, task) {
     return Object.values(m.verificationTemplates ?? {}).filter(t => t.projectId === task.projectId && t.domain === task.domain && t.kinds.includes(task.kind) &&
